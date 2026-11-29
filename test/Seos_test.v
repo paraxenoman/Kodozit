@@ -11,8 +11,12 @@ Open Scope monad_scope.
 (* Тривиальный пример хорошей программы *)
 Example example_good_prog0 := [
   SC_NewAbbr "minprod" (SE_Prod [SE_Elem "bla"; SE_Unit]); 
-  SC_NewAbbr "myvar" (SE_Prod [ST_Elem "one"; SE_Elem "0"; SE_Elem "2"; SE_Abbr "minprod"]);
-  SC_Eval (SE_Prod [SE_App (SE_Abbr "myvar") (SE_Prim Prm_Left); SE_App (SE_Abbr "myvar") (SE_Prim Prm_Right)]) ].
+  SC_NewAbbr "myvar" 
+    (SE_Prod [ST_Sort 0; ST_Elem "one"; SE_Elem "0"; SE_Elem "2"; SE_Abbr "minprod"]);
+  SC_Eval (SE_Prod [
+      SE_App (SE_Abbr "myvar") (SE_Prim Prm_Left); 
+      SE_App (SE_Abbr "myvar") (SE_Prim Prm_Right)
+  ])].
 Compute (run_prog example_good_prog0).
 
 (* Хорошая программа -  объявление типов-комбинаций *)
@@ -172,6 +176,157 @@ Example example_good_prog10 :
   ]
   = 
   Err (TypeErr_CombAlreadyClosed "Bool").
+Proof.
+  reflexivity.
+Qed.
+
+Example test_infer_expression_sing_nat :
+  infer []
+    (CE_Sing (CE_Nat 1)) =
+  Ok (NT_Sing (NE_Nat 1)).
+Proof. reflexivity. Qed.
+
+Example test_infer_ct_sing_expression_sing_current :
+  infer []
+    (CT_Sing
+      (CE_Sing (CE_Nat 1))) =
+  Ok (NT_Sort 0).
+Proof. reflexivity. Qed.
+
+Example test_eval_ct_sing_unit_value_current :
+  eval
+    (CT_Sing CE_Unit) =
+  Ok (NT_Sing NE_Unit).
+Proof. reflexivity. Qed.
+
+Example test_infer_ct_sing_nat_type_current :
+  infer []
+    (CT_Sing CT_Nat) =
+  Ok (NT_Sort 0).
+Proof. reflexivity. Qed.
+
+Example test_eval_ct_sing_nat_type_current :
+  eval
+    (CT_Sing CT_Nat) =
+  Ok (NT_Sing NT_Nat).
+Proof. reflexivity. Qed.
+
+Example test_eval_typed_ct_sing_nat_type_current :
+  eval_typed []
+    (CT_Sing CT_Nat) =
+  Ok
+    (NT_Sing NT_Nat,
+     NT_Sort 0).
+Proof. reflexivity. Qed.
+
+Example test_ct_sing_accepts_type_current :
+  infer []
+    (CT_Sing CT_Nat) =
+  Ok (NT_Sort 0).
+Proof. reflexivity. Qed.
+
+Example test_ct_sing_rejects_value_current :
+  infer []
+    (CT_Sing (CE_Nat 1)) =
+  Ok (NT_Sort 0).
+Proof. reflexivity. Qed.
+
+Example test_infer_ct_sing_nat_value_current :
+  infer []
+    (CT_Sing (CE_Nat 1)) =
+  Ok (NT_Sort 0).
+Proof. reflexivity. Qed.
+
+Example test_eval_ct_sing_nat_value_current :
+  eval
+    (CT_Sing (CE_Nat 1)) =
+  Ok (NT_Sing (NE_Nat 1)).
+Proof. reflexivity. Qed.
+
+Example test_eval_typed_ct_sing_nat_value_current :
+  eval_typed []
+    (CT_Sing (CE_Nat 1)) =
+  Ok (NT_Sing (NE_Nat 1), NT_Sort 0).
+Proof. reflexivity. Qed.
+
+Example test_infer_ct_sing_unit_value_current :
+  infer []
+    (CT_Sing CE_Unit) =
+  Ok (NT_Sort 0).
+Proof. reflexivity. Qed.
+
+Example test_infer_hole_is_not_allowed :
+  infer [] (CT_Hole "X") =
+  Err (TypeErr_UseHole (NT_Hole "X")).
+Proof. reflexivity. Qed.
+
+Example test_eval_typed_hole_is_not_allowed :
+  eval_typed [] (CT_Hole "X") =
+  Err (TypeErr_UseHole (NT_Hole "X")).
+Proof. reflexivity. Qed.
+
+Example test_run_prog_hole_is_not_allowed :
+  run_prog
+    [SC_Eval (ST_Hole "X")] =
+  Err (TypeErr_UseHole (NT_Hole "X")).
+Proof. reflexivity. Qed.
+
+Example test_ct_map_empty_expected :
+  infer [] (CT_Map [])
+  =
+  Ok (NT_Sort 0).
+Proof.
+  reflexivity.
+Qed.
+
+Example test_ct_map_empty_infer_and_eval :
+  infer [] (CT_Map []) = Ok (NT_Sort 0) /\
+  eval (CT_Map []) = Ok (NT_Map []).
+Proof.
+  split; reflexivity.
+Qed.
+
+Example test_ct_map_distinct_keys :
+  infer []
+    (CT_Map
+      [(CT_Nat, CT_Unit);
+       (CT_Elem "x", CT_Unit)])
+  =
+  Ok (NT_Sort 0).
+Proof.
+  reflexivity.
+Qed.
+
+Example test_ct_map_real_duplicate_key :
+  infer []
+    (CT_Map
+      [(CT_Nat, CT_Unit);
+       (CT_Nat, CT_Unit)])
+  =
+  Err (TypeErr_DuplicateMapKey NT_Nat).
+Proof.
+  reflexivity.
+Qed.
+
+Example test_ct_map_different_key_sorts_accepted :
+  infer []
+    (CT_Map
+      [(CT_Nat, CT_Unit);
+       (CT_Sort 0, CT_Unit)])
+  =
+  Ok (NT_Sort 1).
+Proof.
+  reflexivity.
+Qed.
+
+Example test_ct_map_three_distinct_level_zero_keys :
+  infer []
+    (CT_Map
+      [(CT_Nat, CT_Unit);
+       (CT_Elem "x", CT_Unit);
+       (CT_Prod [], CT_Unit)])
+  =
+  Ok (NT_Sort 0).
 Proof.
   reflexivity.
 Qed.

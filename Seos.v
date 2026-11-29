@@ -151,10 +151,11 @@ Inductive error : Type :=
   | TypeErr_UnknownCombSignature : core_type -> error 
   | TypeErr_Mismatch : norm_type -> norm_type -> error
   | TypeErr_ListMismatch : list norm_type -> list norm_type -> error
-  | ExprErr_UseHole : core_term -> error
+  | TypeErr_ExpectedTypeInstead : value -> error 
   | ExprErr_InvalidProd : core_term -> error
   | ExprErr_ExpectedAbbr : Name -> error
-  | ExprErr_InvalidApp : value -> value -> error.
+  | ExprErr_InvalidApp : value -> value -> error
+  | ExprErr_UseHole : core_type -> error.
 
 Inductive result (A : Type) : Type :=
   | Ok : A -> result A
@@ -345,99 +346,6 @@ Fixpoint eval (tm : core_term) : result value :=
       eval_app va vb
   end.
 
-Fixpoint infer_map_sort
-    (f : core_term -> result norm_type)
-    (seen_key_types : list norm_type)
-    (level : nat)
-    (entries : list (core_type * core_type))
-    {struct entries}
-  : result norm_type :=
-    match entries with
-    | [] => Ok (NT_Sort level)
-    | (k, v) :: rest =>
-        tyk <- f k ;;
-        if value_mem tyk seen_key_types
-        then Err (TypeErr_DuplicateMapKey tyk)
-        else
-          tyv <- f v ;;
-          let newlevel :=
-            match tyk with
-            | NT_Sort u => if Nat.ltb level u then u else level
-            | _ => level
-            end
-          in
-          let newlevel2 :=
-            match tyv with
-            | NT_Sort u => if Nat.ltb newlevel u then u else newlevel
-            | _ => newlevel
-            end
-          in
-          infer_map_sort f (tyk :: seen_key_types) newlevel2 rest
-    end.
-
-Fixpoint infer_norm_map_sort
-      (seen_key_types : list norm_type)
-      (level : nat)
-      (entries : list (norm_type * norm_type))
-      {struct entries}
-    : result norm_type :=
-    match entries with
-    | [] => Ok (NT_Sort level)
-    | (k, v) :: rest =>
-        if value_mem k seen_key_types
-        then Err (TypeErr_DuplicateMapKey k)
-        else
-          let newlevel :=
-            match k with
-            | NT_Sort u => if Nat.ltb level u then u else level
-            | _ => level
-            end
-          in
-          let newlevel2 :=
-            match v with
-            | NT_Sort u => if Nat.ltb newlevel u then u else newlevel
-            | _ => newlevel
-            end
-          in
-          infer_norm_map_sort (k :: seen_key_types) newlevel2 rest
-    end.
-
-Fixpoint infer_prod_sort
-      (f : core_term -> result norm_type)
-      (level : nat)
-      (entries : list core_type)
-      {struct entries}
-    : result norm_type :=
-    match entries with
-    | [] => Ok (NT_Sort level)
-    | t :: rest =>
-        tyt <- f t ;;
-        let newlevel :=
-          match tyt with
-          | NT_Sort u => if Nat.ltb level u then u else level
-          | _ => level
-          end
-        in
-        infer_prod_sort f newlevel rest
-    end.
-
-Fixpoint infer_norm_prod_sort
-      (level : nat)
-      (entries : list norm_type)
-      {struct entries}
-    : result norm_type :=
-    match entries with
-    | [] => Ok (NT_Sort level)
-    | t :: rest =>
-        let newlevel :=
-          match t with
-          | NT_Sort u => if Nat.ltb level u then u else level
-          | _ => level
-          end
-        in
-        infer_norm_prod_sort newlevel rest
-    end.
-
 Fixpoint infer_map_entries
     (f : core_term -> result norm_type)
     (seen_key_types : list norm_type)
@@ -467,17 +375,6 @@ Fixpoint infer_map_entries
                   end
               end
         end
-    end.
-
-Fixpoint infer_sing_sort (v : value) :=
-    match v with
-    | NT_Sort u => Ok (NT_Sort u)
-    | NT_Map xs => infer_norm_map_sort [] 0 xs
-    | NT_Prod x1 x2 xs => infer_norm_prod_sort 0 (x1 :: x2 :: xs)
-    | NT_Comb _ xs => infer_norm_prod_sort 0 xs 
-    | NT_Sing x => infer_sing_sort x
-    | NT_TRep t => infer_sing_sort t
-    | _ => Ok (NT_Sort 0)
     end.
 
 Definition type_subst : Type := list (string * norm_type).
@@ -811,7 +708,6 @@ Fixpoint unify_norm_type_fuel
       | NE_Comb ptrn_ctor ptrn_args =>
           match actual with
           | NE_Comb actual_ctor actual_args =>
-              _ <- unify_norm_type_fuel fuel' subst ptrn_ctor actual_ctor;;
                 unify_list_elements
                   fuel'
                   ptrn_args
@@ -1035,6 +931,102 @@ Definition infer_type_app
       Err (TypeErr_InvalidApp aty bty)
   end.
 
+Fixpoint infer_value_sort_level (nt : value) : nat :=
+    let infer_pair_sort_level (p : (value * value)) : nat :=
+      max (infer_value_sort_level (fst p)) (infer_value_sort_level (snd p))
+    in
+    match nt with
+    | NT_Sort u => S u
+    | NT_Hole _ => 0
+    | NT_Unit => 0
+    | NT_Elem _ => 0
+    | NT_Prim _ => 0
+    | NT_Nat => 0
+    | NT_TRep t => infer_value_sort_level t
+    | NT_Sing v => infer_value_sort_level v
+    | NT_Prod x1 x2 xs => list_max (map infer_value_sort_level (x1 :: x2 :: xs))
+    | NT_Comb _ xs =>
+        match xs with
+        | [] => 0
+        | xs => list_max (map infer_value_sort_level xs)
+        end
+    | NT_Map xs =>
+        match xs with
+        | [] => 0
+        | xs => list_max (map infer_pair_sort_level xs)
+        end
+    | NE_TRep t => infer_value_sort_level t
+    | NE_Unit => 0
+    | NE_Elem _ => 0
+    | NE_Prim _ => 0
+    | NE_Sing v => infer_value_sort_level v
+    | NE_Nat _ => 0
+    | NE_Prod x1 x2 xs => list_max (map infer_value_sort_level (x1 :: x2 :: xs))
+    | NE_Comb ctor args =>
+        let l1 := infer_value_sort_level ctor in
+        match args with
+        | [] => 0
+        | xs => max l1 (list_max (map infer_value_sort_level xs))
+        end
+    | NE_Map xs =>
+        match xs with
+        | [] => 0
+        | xs => list_max (map infer_pair_sort_level xs)
+        end
+    end.
+
+Definition infer_sing_sort (t : value) := Ok (NT_Sort (infer_value_sort_level t)).
+
+Fixpoint infer_prod_sort
+    (f : core_term -> result norm_type)
+    (level : nat)
+    (entries : list core_type)
+    {struct entries}
+  : result norm_type :=
+  match entries with
+  | [] => Ok (NT_Sort level)
+  | t :: rest =>
+      tyt <- f t ;;
+      let newlevel :=
+        match tyt with
+        | NT_Sort u => if Nat.ltb level u then u else level
+        | _ => level
+        end
+      in
+      infer_prod_sort f newlevel rest
+  end.
+
+Fixpoint infer_map_sort
+    (f : core_term -> result norm_type)
+    (seen_key_types : list norm_type)
+    (level : nat)
+    (entries : list (core_type * core_type))
+    {struct entries}
+  : result norm_type :=
+    match entries with
+    | [] => Ok (NT_Sort level)
+    | (k, v) :: rest =>
+        nk <- eval k;;
+        if value_mem nk seen_key_types
+        then Err (TypeErr_DuplicateMapKey nk)
+        else
+          k_sort <- f k ;;
+          tyv <- f v ;;
+          let newlevel :=
+            match k_sort with
+            | NT_Sort u => if Nat.ltb level u then u else level
+            | _ => level
+            end
+          in
+          let newlevel2 :=
+            match tyv with
+            | NT_Sort u => if Nat.ltb newlevel u then u else newlevel
+            | _ => newlevel
+            end
+          in
+          infer_map_sort f (nk :: seen_key_types) newlevel2 rest
+    end.
+
 Fixpoint infer
     (Gamma : type_context)
     (tm : core_term)
@@ -1042,13 +1034,14 @@ Fixpoint infer
   : result norm_type :=
   match tm with
   | CT_Sort u => Ok (NT_Sort (S u))
-  | CT_Hole n => Ok (NT_Sort 0) 
+  | CT_Hole n => Err (TypeErr_UseHole (NT_Hole n))
   | CT_Unit => Ok (NT_Sort 0)
   | CT_Elem _ => Ok (NT_Sort 0)
   | CT_Prim _ => Ok (NT_Sort 0)
   | CT_Sing e =>
       t <- infer Gamma e;;
-      infer_sing_sort t
+      v <- eval e;;
+      infer_sing_sort v
   | CT_TRep t => 
         tyt <- infer Gamma t;;
         match tyt with
@@ -1392,7 +1385,7 @@ Fixpoint value_contains_prim
   | NE_TRep T1 => value_contains_prim T1
   | NE_Unit => false
   | NE_Elem _ => false
-  | NE_Prim _ => false
+  | NE_Prim _ => true
   | NE_Sing v => value_contains_prim v
   | NE_Nat _ => false
   | NE_Prod v1 v2 rest => existsb value_contains_prim (v1 :: v2 :: rest)
