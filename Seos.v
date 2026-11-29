@@ -30,6 +30,7 @@ Definition prim_beq (p1 p2 : prim) : bool :=
 Inductive source_term : Type :=
   | ST_Sort : nat -> source_term
   | ST_Hole : string -> source_term
+  | ST_TRep : source_term -> source_term
   | ST_Unit : source_term
   | ST_Elem : elem -> source_term
   | ST_Prim : prim -> source_term
@@ -39,6 +40,7 @@ Inductive source_term : Type :=
   | ST_Comb : TypeName -> list source_term -> source_term
   | ST_Map : list (source_term * source_term) -> source_term
   | SE_Abbr : Name -> source_term
+  | SE_TRep : source_term -> source_term
   | SE_Unit : source_term
   | SE_Elem : elem -> source_term
   | SE_Prim : prim -> source_term
@@ -55,6 +57,7 @@ Definition source_expr := source_term.
 Inductive core_term : Type :=
   | CT_Sort : nat -> core_term
   | CT_Hole : string -> core_term
+  | CT_TRep : core_term -> core_term
   | CT_Unit : core_term
   | CT_Elem : elem -> core_term
   | CT_Prim : prim -> core_term
@@ -63,6 +66,7 @@ Inductive core_term : Type :=
   | CT_Prod : list core_term -> core_term
   | CT_Comb : TypeName -> list core_term -> core_term
   | CT_Map : list (core_term * core_term) -> core_term
+  | CE_TRep : core_term -> core_term
   | CE_Unit : core_term
   | CE_Elem : elem -> core_term
   | CE_Prim : prim -> core_term
@@ -79,6 +83,7 @@ Definition core_expr := core_term.
 Inductive value : Type :=
   | NT_Sort : nat -> value
   | NT_Hole : string -> value
+  | NT_TRep : value -> value
   | NT_Unit : value
   | NT_Elem : elem -> value
   | NT_Prim : prim -> value
@@ -87,6 +92,7 @@ Inductive value : Type :=
   | NT_Prod : value -> value -> list value -> value
   | NT_Comb : TypeName -> list value -> value
   | NT_Map : list (value * value) -> value
+  | NE_TRep : value -> value
   | NE_Unit : value
   | NE_Elem : elem -> value
   | NE_Prim : prim -> value
@@ -118,11 +124,13 @@ Definition source_prog : Type :=
   list source_command.
 
 Inductive error : Type :=
+  | InternalErr_UnificationFuelExhausted : error
   | Err_NotImplemented : error
   | Err_UnboundAbbr : Name -> error
-  | Err_UnexpectedHole : string -> error
+  | Err_UnboundHole : string -> error
   | Err_DuplicateAbbr : Name -> error
   | Err_InvalidApp : core_term -> core_term -> error
+  | TypeErr_InvalidApp : norm_type -> norm_type -> error
   | TypeErr_UseHole : norm_type -> error
   | TypeErr_UndeclaredHole : Name -> error
   | TypeErr_DuplicateHoleName : Name -> error
@@ -140,10 +148,13 @@ Inductive error : Type :=
   | TypeErr_UsePrimInDeclCombParam : list norm_type -> error
   | TypeErr_UsePrimInDeclCombCtor : norm_type -> error
   | TypeErr_CombClosed : TypeName -> error
-  | TypeErr_Mismatch : core_term -> core_term -> error
-  | TypeErr_ListMismatch : list core_term -> list core_term -> error
+  | TypeErr_UnknownCombSignature : core_type -> error 
+  | TypeErr_Mismatch : norm_type -> norm_type -> error
+  | TypeErr_ListMismatch : list norm_type -> list norm_type -> error
+  | ExprErr_UseHole : core_term -> error
   | ExprErr_InvalidProd : core_term -> error
-  | ExprErr_ExpectedAbbr : Name -> error.
+  | ExprErr_ExpectedAbbr : Name -> error
+  | ExprErr_InvalidApp : value -> value -> error.
 
 Inductive result (A : Type) : Type :=
   | Ok : A -> result A
@@ -203,6 +214,7 @@ Fixpoint value_beq (v1 v2 : value) : bool :=
   match v1, v2 with
   | NT_Sort n1, NT_Sort n2 => Nat.eqb n1 n2
   | NT_Hole X, NT_Hole Y => eqb X Y
+  | NT_TRep t1, NT_TRep t2 => value_beq t1 t2
   | NT_Unit, NT_Unit => true
   | NT_Elem e1, NT_Elem e2 => String.eqb e1 e2
   | NT_Prim p1, NT_Prim p2 => prim_beq p1 p2
@@ -221,6 +233,7 @@ Fixpoint value_beq (v1 v2 : value) : bool :=
         entries1
         entries2
   | NE_Unit, NE_Unit => true
+  | NE_TRep t1, NE_TRep t2 => value_beq t1 t2
   | NE_Elem e1, NE_Elem e2 => String.eqb e1 e2
   | NE_Prim p1, NE_Prim p2 => prim_beq p1 p2
   | NE_Sing iv1, NE_Sing iv2 => value_beq iv1 iv2
@@ -244,7 +257,16 @@ Definition value_mem
 
 Definition eval_app (a b : value) : result value :=
   match a, b with
-  | _, _ => Err (Err_NotImplemented)
+  | NE_Prod x y _, NE_Prim Prm_Left => Ok x
+  | NE_Prod _ x2 xs, NE_Prim Prm_Right => Ok (last xs x2)
+  | NE_Comb ctor _, NE_Prim Prm_Left => Ok ctor
+  | NE_Comb _ args, NE_Prim Prm_Right =>
+      match args with
+      | [] => Ok NE_Unit
+      | [x] => Ok x
+      | (x1 :: x2 :: xs) => Ok (NE_Prod x1 x2 xs)
+      end
+  | _, _ => Err (ExprErr_InvalidApp a b)
   end.
 
 Fixpoint eval (tm : core_term) : result value :=
@@ -263,8 +285,11 @@ Fixpoint eval (tm : core_term) : result value :=
   in
   match tm with
   | CT_Sort u => Ok (NT_Sort u)
-  | CT_Hole n => Err (Err_UnexpectedHole n)
+  | CT_Hole n => Ok (NT_Hole n)
   | CT_Unit => Ok NT_Unit
+  | CT_TRep T1 =>
+      T1N <- eval T1 ;;
+      Ok (NT_TRep T1N)
   | CT_Elem e => Ok (NT_Elem e)
   | CT_Prim p => Ok (NT_Prim p)
   | CT_Sing e => 
@@ -288,6 +313,9 @@ Fixpoint eval (tm : core_term) : result value :=
       entriesN <- eval_map_entries entries ;;
       Ok (NT_Map entriesN)
   | CE_Unit => Ok NE_Unit
+  | CE_TRep T1 =>
+      T1N <- eval T1 ;;
+      Ok (NE_TRep T1N)
   | CE_Elem e => Ok (NE_Elem e)
   | CE_Prim p => Ok (NE_Prim p)
   | CE_Sing e => 
@@ -448,8 +476,564 @@ Fixpoint infer_sing_sort (v : value) :=
     | NT_Prod x1 x2 xs => infer_norm_prod_sort 0 (x1 :: x2 :: xs)
     | NT_Comb _ xs => infer_norm_prod_sort 0 xs 
     | NT_Sing x => infer_sing_sort x
+    | NT_TRep t => infer_sing_sort t
     | _ => Ok (NT_Sort 0)
     end.
+
+Definition type_subst : Type := list (string * norm_type).
+
+Fixpoint type_hole_lookup (subst : type_subst) (X : string) : option norm_type :=
+  match subst with
+  | [] => None
+  | (Y, T) :: rest =>
+      if eqb X Y then Some T else type_hole_lookup rest X
+  end.
+
+Fixpoint value_contains_hole
+    (T : norm_type)
+  : bool :=
+  match T with
+  | NT_Sort _ => false
+  | NT_Hole _ => true
+  | NT_TRep T1 =>
+      value_contains_hole T1
+  | NT_Elem _ => false
+  | NT_Prim _ => false
+  | NT_Unit => false
+  | NT_Sing v => value_contains_hole v
+  | NT_Nat => false
+  | NT_Prod T1 T2 rest => existsb value_contains_hole (T1 :: T2 :: rest)
+  | NT_Comb _ args => existsb value_contains_hole args
+  | NT_Map entries =>
+      existsb
+        (fun entry =>
+           let '(K, V) := entry in
+           value_contains_hole K || value_contains_hole V)
+        entries
+  | NE_Unit => false
+  | NE_TRep T1 =>
+      value_contains_hole T1
+  | NE_Elem _ => false
+  | NE_Prim _ => false
+  | NE_Sing v => value_contains_hole v
+  | NE_Nat _ => false
+  | NE_Prod v1 v2 rest => existsb value_contains_hole (v1 :: v2 :: rest)
+  | NE_Comb ctor args => value_contains_hole ctor || existsb value_contains_hole args
+  | NE_Map entries =>
+      existsb
+        (fun entry =>
+           let '(K, V) := entry in
+           value_contains_hole K || value_contains_hole V)
+        entries
+  end.
+
+Fixpoint find_duplicate_map_key
+    (seen_keys : list norm_type)
+    (entries : list (norm_type * norm_type))
+  : option norm_type :=
+  match entries with
+  | [] => None
+  | (key, _) :: rest =>
+      if value_mem key seen_keys then
+        Some key
+      else
+        find_duplicate_map_key
+          (key :: seen_keys)
+          rest
+  end.
+
+Fixpoint unify_norm_type_fuel
+    (fuel : nat)
+    (subst : type_subst)
+    (ptrn actual : norm_type)
+  : result type_subst :=
+  let fix unify_list_elements
+      (fuel' : nat)
+      (ptrns_orig actuals_orig : list norm_type)
+      (subst0 : type_subst)
+      (ptrns0 actuals0 : list norm_type)
+      {struct ptrns0}
+      : result type_subst :=
+      match ptrns0, actuals0 with
+      | [], [] => Ok subst0
+      | ptrn0 :: ptrn_rest, actual0 :: actual_rest =>
+          match unify_norm_type_fuel fuel' subst0 ptrn0 actual0 with
+          | Err e => Err e
+          | Ok subst1 =>
+              unify_list_elements
+                  fuel' ptrns_orig actuals_orig subst1 ptrn_rest actual_rest
+          end
+      | _, _ => Err (TypeErr_ListMismatch ptrns_orig actuals_orig)
+      end
+  in
+  let fix find_and_remove_map_entry
+      (ptrn_key : norm_type)
+      (actual_entries : list (norm_type * norm_type))
+      {struct actual_entries}
+      : option (norm_type * list (norm_type * norm_type)) :=
+      match actual_entries with
+      | [] => None
+      | (actual_key, actual_value) :: actual_rest =>
+          if value_beq ptrn_key actual_key then
+            Some (actual_value, actual_rest)
+          else
+            match
+              find_and_remove_map_entry ptrn_key actual_rest
+            with
+            | None => None
+            | Some (found_value, remaining_entries) =>
+                Some (found_value, (actual_key, actual_value) :: remaining_entries)
+            end
+      end
+  in
+  let fix unify_map_entries
+      (fuel' : nat)
+      (ptrn_map_orig actual_map_orig :
+         list (norm_type * norm_type))
+      (subst0 : type_subst)
+      (ptrn_entries actual_entries :
+         list (norm_type * norm_type))
+      {struct ptrn_entries}
+      : result type_subst :=
+      match ptrn_entries with
+      | [] => Ok subst0
+      | (ptrn_key, ptrn_value) :: ptrn_rest =>
+          if value_contains_hole ptrn_key then
+            Err (TypeErr_HoleInMapPatternKey  ptrn_key)
+          else
+            match
+              find_and_remove_map_entry ptrn_key actual_entries
+            with
+            | None => 
+                Err
+                  (TypeErr_Mismatch
+                     (NT_Map ptrn_map_orig)
+                     (NT_Map actual_map_orig))
+            | Some (actual_value, actual_rest) =>
+                match
+                  unify_norm_type_fuel fuel' subst0 ptrn_value actual_value
+                with
+                | Err e => Err e
+                | Ok subst1 =>
+                    unify_map_entries
+                      fuel'
+                      ptrn_map_orig
+                      actual_map_orig
+                      subst1
+                      ptrn_rest
+                      actual_rest
+                end
+            end
+      end
+  in
+  match fuel with
+  | 0 => Err InternalErr_UnificationFuelExhausted
+  | S fuel' =>
+    if value_contains_hole actual then
+      Err (TypeErr_UseHole actual)
+    else
+      match ptrn with
+      | NT_Sort u1 =>
+          match actual with
+          | NT_Sort u2 =>
+              if Nat.eqb u1 u2 then
+                Ok subst
+              else
+                Err (TypeErr_Mismatch ptrn actual)
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NT_Nat => 
+          match actual with
+          | NT_Nat => Ok subst
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NT_Sing pv => 
+          match actual with
+          | NT_Sing av =>
+              unify_norm_type_fuel fuel' subst pv av
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NT_Hole X =>
+          match type_hole_lookup subst X with
+          | Some T =>
+              if value_beq T actual then
+                Ok subst
+              else
+                Err (TypeErr_Mismatch T actual)
+          | None =>
+              Ok ((X, actual) :: subst)
+          end
+      | NT_TRep ptrn1 =>
+          match actual with
+          | NT_TRep actual1 =>
+              unify_norm_type_fuel fuel' subst ptrn1 actual1
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NT_Elem e1 =>
+          match actual with
+          | NT_Elem e2 =>
+              if eqb e1 e2 then
+                Ok subst
+              else
+                Err (TypeErr_Mismatch ptrn actual)
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NT_Prim p1 =>
+          match actual with
+          | NT_Prim p2 =>
+              if prim_beq p1 p2 then
+                Ok subst
+              else
+                Err (TypeErr_Mismatch ptrn actual)
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NT_Unit => 
+          match actual with
+          | NT_Unit => Ok subst
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NT_Prod ptrn1 ptrn2 ptrn_rest =>
+          match actual with
+          | NT_Prod actual1 actual2 actual_rest =>
+              let ptrn_args :=
+                ptrn1 :: ptrn2 :: ptrn_rest
+              in
+              let actual_args :=
+                actual1 :: actual2 :: actual_rest
+              in
+              unify_list_elements
+                fuel'
+                ptrn_args
+                actual_args
+                subst
+                ptrn_args
+                actual_args
+
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NT_Comb ptrn_name ptrn_args =>
+          match actual with
+          | NT_Comb actual_name actual_args =>
+              if eqb ptrn_name actual_name then
+                unify_list_elements
+                  fuel'
+                  ptrn_args
+                  actual_args
+                  subst
+                  ptrn_args
+                  actual_args
+              else
+                Err (TypeErr_Mismatch ptrn actual)
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NT_Map ptrn_entries =>
+          match actual with
+          | NT_Map actual_entries =>
+              match find_duplicate_map_key [] ptrn_entries with
+              | Some duplicate_key =>
+                  Err
+                    (TypeErr_DuplicateMapPatternKey duplicate_key)
+              | None =>
+                  match find_duplicate_map_key [] actual_entries with
+                  | Some duplicate_key =>
+                      Err (TypeErr_DuplicateMapKey duplicate_key)
+
+                  | None =>
+                      unify_map_entries
+                        fuel'
+                        ptrn_entries
+                        actual_entries
+                        subst
+                        ptrn_entries
+                        actual_entries
+                  end
+              end
+
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NE_Unit => 
+          match actual with
+          | NE_Unit => Ok subst
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NE_TRep ptrn1 =>
+          match actual with
+          | NE_TRep actual1 =>
+              unify_norm_type_fuel fuel' subst ptrn1 actual1
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NE_Elem e1 =>
+          match actual with
+          | NE_Elem e2 => 
+              if eqb e1 e2 then Ok subst 
+              else Err (TypeErr_Mismatch ptrn actual)
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NE_Prim p1 =>
+          match actual with
+          | NE_Prim p2 => 
+              if prim_beq p1 p2 then Ok subst 
+              else Err (TypeErr_Mismatch ptrn actual)
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NE_Sing pv =>
+          match actual with
+          | NE_Sing av => 
+              unify_norm_type_fuel fuel' subst pv av
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NE_Nat n1 =>
+          match actual with
+          | NE_Nat n2 => 
+              if Nat.eqb n1 n2 then Ok subst 
+              else Err (TypeErr_Mismatch ptrn actual)
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NE_Prod ptrn1 ptrn2 ptrn_rest =>
+          match actual with
+          | NE_Prod actual1 actual2 actual_rest =>
+              let ptrn_args :=
+                ptrn1 :: ptrn2 :: ptrn_rest
+              in
+              let actual_args :=
+                actual1 :: actual2 :: actual_rest
+              in
+              unify_list_elements
+                fuel'
+                ptrn_args
+                actual_args
+                subst
+                ptrn_args
+                actual_args
+
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NE_Comb ptrn_ctor ptrn_args =>
+          match actual with
+          | NE_Comb actual_ctor actual_args =>
+              _ <- unify_norm_type_fuel fuel' subst ptrn_ctor actual_ctor;;
+                unify_list_elements
+                  fuel'
+                  ptrn_args
+                  actual_args
+                  subst
+                  ptrn_args
+                  actual_args
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      | NE_Map ptrn_entries =>
+          match actual with
+          | NE_Map actual_entries =>
+              match find_duplicate_map_key [] ptrn_entries with
+              | Some duplicate_key =>
+                  Err
+                    (TypeErr_DuplicateMapPatternKey duplicate_key)
+              | None =>
+                  match find_duplicate_map_key [] actual_entries with
+                  | Some duplicate_key =>
+                      Err (TypeErr_DuplicateMapKey duplicate_key)
+                  | None =>
+                      unify_map_entries
+                        fuel'
+                        ptrn_entries
+                        actual_entries
+                        subst
+                        ptrn_entries
+                        actual_entries
+                  end
+              end
+          | _ => Err (TypeErr_Mismatch ptrn actual)
+          end
+      end
+  end.
+
+Fixpoint norm_type_size
+    (T : norm_type)
+  : nat :=
+  let fix type_list_size
+      (Ts : list norm_type)
+    : nat :=
+    match Ts with
+    | [] => 0
+    | T1 :: rest =>
+        norm_type_size T1 +
+        type_list_size rest
+    end
+  in
+  let fix map_entries_size
+      (entries : list (norm_type * norm_type))
+    : nat :=
+    match entries with
+    | [] => 0
+    | (K, V) :: rest =>
+        norm_type_size K +
+        norm_type_size V +
+        map_entries_size rest
+    end
+  in
+  match T with
+  | NT_Sort _ => 1
+  | NT_Hole _ => 1
+  | NT_TRep T1 => S (norm_type_size T1)
+  | NT_Elem _ => 1
+  | NT_Prim _ => 1
+  | NT_Unit => 1
+  | NT_Sing v => S (norm_type_size v)
+  | NT_Nat => 1
+  | NT_Prod T1 T2 rest =>
+      S
+        (norm_type_size T1 +
+         norm_type_size T2 +
+         type_list_size rest)
+  | NT_Comb _ args => S (type_list_size args)
+  | NT_Map entries => S (map_entries_size entries)
+  | NE_TRep T1 => S (norm_type_size T1)
+  | NE_Unit => 1
+  | NE_Elem _ => 1
+  | NE_Prim _ => 1
+  | NE_Sing v => S (norm_type_size v)
+  | NE_Nat _ => 1
+  | NE_Prod v1 v2 rest =>
+      S
+        (norm_type_size v1 +
+         norm_type_size v2 +
+         type_list_size rest)
+  | NE_Comb ctor args => 
+      S (norm_type_size ctor + type_list_size args)
+  | NE_Map entries => S (map_entries_size entries)
+  end.
+
+Definition unify_norm_type
+    (subst : type_subst)
+    (ptrn actual : norm_type)
+  : result type_subst :=
+  unify_norm_type_fuel (S (norm_type_size ptrn)) subst ptrn actual.
+
+Fixpoint unify_norm_type_list_aux
+    (subst : type_subst)
+    (ptrns actuals : list norm_type)
+    (original_ptrns original_actuals :
+       list norm_type)
+    {struct ptrns}
+  : result type_subst :=
+  match ptrns, actuals with
+  | [], [] => Ok subst
+  | ptrn :: ptrn_rest,
+    actual :: actual_rest =>
+      subst' <-
+        unify_norm_type subst ptrn actual ;;
+      unify_norm_type_list_aux
+        subst'
+        ptrn_rest
+        actual_rest
+        original_ptrns
+        original_actuals
+  | _, _ =>
+      Err
+        (TypeErr_ListMismatch original_ptrns original_actuals)
+  end.
+
+Definition unify_norm_type_list
+    (subst : type_subst)
+    (ptrns actuals : list norm_type)
+  : result type_subst :=
+  unify_norm_type_list_aux
+    subst
+    ptrns
+    actuals
+    ptrns
+    actuals.
+
+Fixpoint normal_type_comb_lookup
+    (Gamma : type_context)
+    (ctor : norm_type)
+    {struct Gamma}
+  : option (TypeName * norm_type * list string * list norm_type) :=
+  match Gamma with
+  | [] => None
+  | BindCombType TN defctor holenames defargs :: rest =>
+      if value_beq ctor defctor then
+        Some (TN, defctor, holenames, defargs)
+      else
+        normal_type_comb_lookup rest ctor
+  | _ :: rest => normal_type_comb_lookup rest ctor
+  end.
+
+Definition infer_comb_type_decl_info
+      (f : type_context -> core_expr -> result norm_type)
+      (Gamma0 : type_context)
+      (ctor : core_expr)
+      : result (TypeName * norm_type * list string * list norm_type) :=
+      match f Gamma0 ctor with
+      | Err e => Err e
+      | Ok ctortype =>
+          match normal_type_comb_lookup Gamma0 ctortype with
+          | None => Err (TypeErr_UnknownCombSignature ctor)
+          | Some (tn, declared_ctor_type, holenames, argsptrn) =>
+              Ok (tn, declared_ctor_type, holenames, argsptrn)
+          end
+      end.
+
+Fixpoint holenames_in_subst_lookup
+    (holenames : list string)
+    (subst : type_subst)
+  : result (list norm_type) :=
+  match holenames with
+  | [] => Ok []
+  | X :: rest =>
+      match type_hole_lookup subst X with
+      | None => Err (Err_UnboundHole X)
+      | Some T =>
+          Ts <- holenames_in_subst_lookup rest subst ;;
+          Ok (T :: Ts)
+      end
+  end.
+
+Definition infer_comb_type_info
+      (f : type_context -> core_expr -> result norm_type)
+      (Gamma0 : type_context)
+      (ctor : core_expr) 
+      (arglst : list core_expr)
+      : result (TypeName * norm_type * list norm_type * list norm_type) :=
+  decl_info <- infer_comb_type_decl_info f Gamma0 ctor ;;
+  let '(tn, ctortype, holenames, argsptrn) := decl_info in
+  argtypes <- map_result (f Gamma0) arglst ;;
+  argsubst <- unify_norm_type_list [] argsptrn argtypes ;;
+  typeargs <- holenames_in_subst_lookup holenames argsubst ;;
+  Ok (tn, ctortype, typeargs, argtypes).
+
+Definition infer_comb_prim_app
+      (f : type_context -> core_expr -> result norm_type)
+      (Gamma : type_context)
+      (ctor : core_expr)
+      (arglst : list core_expr)
+      (prm : prim)
+      : result norm_type :=
+  info <- infer_comb_type_info f Gamma ctor arglst ;;
+  let '(_, ctortype, _, argtypes) := info in
+  match prm with
+  | Prm_Left => Ok ctortype
+  | Prm_Right =>
+      match argtypes with
+      | [] => Ok NT_Unit
+      | [x] => Ok x
+      | x1 :: x2 :: xs => Ok (NT_Prod x1 x2 xs)
+      end
+  end.
+
+Definition infer_type_app
+    (aty bty : norm_type)
+  : result norm_type :=
+  match aty, bty with
+  | NT_Unit, NT_Prim _ =>
+      Err (TypeErr_InvalidApp aty bty)
+  | NT_Prod x _ _, NT_Prim Prm_Left =>
+      Ok x
+  | NT_Prod _ x2 xs, NT_Prim Prm_Right =>
+      Ok (last xs x2)
+  | _, _ =>
+      Err (TypeErr_InvalidApp aty bty)
+  end.
 
 Fixpoint infer
     (Gamma : type_context)
@@ -458,13 +1042,19 @@ Fixpoint infer
   : result norm_type :=
   match tm with
   | CT_Sort u => Ok (NT_Sort (S u))
-  | CT_Hole n => Err (Err_UnexpectedHole n)
+  | CT_Hole n => Ok (NT_Sort 0) 
   | CT_Unit => Ok (NT_Sort 0)
   | CT_Elem _ => Ok (NT_Sort 0)
   | CT_Prim _ => Ok (NT_Sort 0)
   | CT_Sing e =>
       t <- infer Gamma e;;
       infer_sing_sort t
+  | CT_TRep t => 
+        tyt <- infer Gamma t;;
+        match tyt with
+        | NT_Sort s => Ok (NT_Sort s)
+        | xt => Err (TypeErr_Mismatch xt (NT_Sort 0))
+        end
   | CT_Nat => Ok (NT_Sort 0)
   | CT_Prod xs => 
       match xs with
@@ -475,6 +1065,17 @@ Fixpoint infer
   | CT_Comb _ xs => infer_prod_sort (infer Gamma) 0 xs
   | CT_Map xs => infer_map_sort (infer Gamma) [] 0 xs
   | CE_Unit => Ok NT_Unit
+  | CE_TRep t =>
+      TN <- infer Gamma t;;
+      match TN with
+      | NT_Sort _ => 
+          T <- eval t;;
+          if value_contains_hole T then
+              Err (ExprErr_UseHole tm)
+          else
+              Ok (NT_TRep T)
+      | xt => Err (TypeErr_Mismatch xt (NT_Sort 0))
+      end
   | CE_Elem e => Ok (NT_Elem e)
   | CE_Prim p => Ok (NT_Prim p)
   | CE_Sing e => 
@@ -491,16 +1092,30 @@ Fixpoint infer
           ny2 <- infer Gamma y2;;
           nys <- map_result (infer Gamma) ys ;;
           Ok (NT_Prod ny1 ny2 nys)
+      end 
+  | CE_Comb ctor arglst =>
+      match infer_comb_type_info infer Gamma ctor arglst with
+      | Err e => Err e
+      | Ok (tn, _, typeargs, _) => 
+            let trep_replace (T : norm_type) : norm_type :=
+                match T with
+                | NT_TRep T1 => T1
+                | _ => T
+                end
+            in
+            Ok (NT_Comb tn (map trep_replace typeargs))
       end
-  | CE_Comb _ _ => Err Err_NotImplemented
   | CE_Map entries =>
       entry_types <- infer_map_entries (infer Gamma) [] entries ;;
       Ok (NT_Map entry_types)
-  | CE_App a b => 
-      ta <- infer Gamma a;;
-      tb <- infer Gamma b;;
-      match ta, tb with
-      | _, _ => Err (Err_NotImplemented)
+  | CE_App a b =>
+      match a, b with
+      | CE_Comb ctor arglst, CE_Prim prm =>
+          infer_comb_prim_app infer Gamma ctor arglst prm
+      | _, _ =>
+          ta <- infer Gamma a ;;
+          tb <- infer Gamma b ;;
+          infer_type_app ta tb
       end
   end.
 
@@ -591,6 +1206,9 @@ Fixpoint elaborate_term
   match e with
   | ST_Sort u => Ok (CT_Sort u)
   | ST_Hole n => Ok (CT_Hole n)
+  | ST_TRep T1 =>
+      T1' <- elaborate_term ctx T1 ;;
+      Ok (CT_TRep T1')
   | ST_Unit => Ok CT_Unit
   | ST_Elem e => Ok (CT_Elem e)
   | ST_Prim p => Ok (CT_Prim p)
@@ -621,6 +1239,9 @@ Fixpoint elaborate_term
       | Some (NK_Abbr, e') => Ok e'
       end
   | SE_Unit => Ok CE_Unit
+  | SE_TRep T1 =>
+      T1' <- elaborate_term ctx T1 ;;
+      Ok (CE_TRep T1')
   | SE_Elem x => Ok (CE_Elem x)
   | SE_Prim p => Ok (CE_Prim p)
   | SE_Sing e => 
@@ -708,46 +1329,14 @@ Fixpoint comb_type_closed (Gamma : type_context) (TN : TypeName) : bool :=
   | _ :: rest => comb_type_closed rest TN
   end.
 
-Fixpoint value_contains_hole
-    (T : norm_type)
-  : bool :=
-  match T with
-  | NT_Sort _ => false
-  | NT_Hole _ => true
-  | NT_Elem _ => false
-  | NT_Prim _ => false
-  | NT_Unit => false
-  | NT_Sing v => value_contains_hole v
-  | NT_Nat => false
-  | NT_Prod T1 T2 rest => existsb value_contains_hole (T1 :: T2 :: rest)
-  | NT_Comb _ args => existsb value_contains_hole args
-  | NT_Map entries =>
-      existsb
-        (fun entry =>
-           let '(K, V) := entry in
-           value_contains_hole K || value_contains_hole V)
-        entries
-  | NE_Unit => false
-  | NE_Elem _ => false
-  | NE_Prim _ => false
-  | NE_Sing v => value_contains_hole v
-  | NE_Nat _ => false
-  | NE_Prod v1 v2 rest => existsb value_contains_hole (v1 :: v2 :: rest)
-  | NE_Comb ctor args => value_contains_hole ctor || existsb value_contains_hole args
-  | NE_Map entries =>
-      existsb
-        (fun entry =>
-           let '(K, V) := entry in
-           value_contains_hole K || value_contains_hole V)
-        entries
-  end.
-
 Fixpoint value_contains_named_hole
     (X : string)
     (T : norm_type)
   : bool :=
   match T with
   | NT_Hole Y => eqb X Y
+  | NT_TRep T1 =>
+      value_contains_named_hole X T1
   | NT_Sort _ => false
   | NT_Elem _ => false
   | NT_Prim _ => false
@@ -763,6 +1352,8 @@ Fixpoint value_contains_named_hole
            value_contains_named_hole X K || value_contains_named_hole X V)
         entries
   | NE_Unit => false
+  | NE_TRep T1 =>
+      value_contains_named_hole X T1
   | NE_Elem _ => false
   | NE_Prim _ => false
   | NE_Sing v => value_contains_named_hole X v
@@ -784,6 +1375,7 @@ Fixpoint value_contains_prim
   match T with
   | NT_Sort _ => false
   | NT_Hole _ => false
+  | NT_TRep T1 => value_contains_prim T1
   | NT_Elem _ => false
   | NT_Prim _ => true
   | NT_Unit => false
@@ -797,6 +1389,7 @@ Fixpoint value_contains_prim
            let '(K, V) := entry in
            value_contains_prim K || value_contains_prim V)
         entries
+  | NE_TRep T1 => value_contains_prim T1
   | NE_Unit => false
   | NE_Elem _ => false
   | NE_Prim _ => false
@@ -841,6 +1434,7 @@ Fixpoint validate_map_pattern_keys
   match T with
   | NT_Sort _ => Ok tt
   | NT_Hole _ => Ok tt
+  | NT_TRep T1 => validate_map_pattern_keys T1
   | NT_Elem _ => Ok tt
   | NT_Prim _ => Ok tt
   | NT_Unit => Ok tt
@@ -853,6 +1447,7 @@ Fixpoint validate_map_pattern_keys
   | NT_Comb _ args => validate_list validate_map_pattern_keys args
   | NT_Map entries => validate_entries [] entries
   | NE_Unit => Ok tt
+  | NE_TRep T1 => validate_map_pattern_keys T1
   | NE_Elem _ => Ok tt
   | NE_Prim _ => Ok tt
   | NE_Sing v => validate_map_pattern_keys v
@@ -865,21 +1460,6 @@ Fixpoint validate_map_pattern_keys
       _ <- validate_map_pattern_keys ctor ;;
       validate_list validate_map_pattern_keys args
   | NE_Map entries => validate_entries [] entries
-  end.
-
-Fixpoint normal_type_comb_lookup
-    (Gamma : type_context)
-    (ctor : norm_type)
-    {struct Gamma}
-  : option (TypeName * norm_type * list string * list norm_type) :=
-  match Gamma with
-  | [] => None
-  | BindCombType TN defctor holenames defargs :: rest =>
-      if value_beq ctor defctor then
-        Some (TN, defctor, holenames, defargs)
-      else
-        normal_type_comb_lookup rest ctor
-  | _ :: rest => normal_type_comb_lookup rest ctor
   end.
 
 Definition holename_mem
@@ -959,6 +1539,7 @@ Fixpoint validate_value_holes_declared
         Ok tt
       else
         Err (TypeErr_UndeclaredHole X)
+  | NT_TRep T1 => validate_value_holes_declared holenames T1
   | NT_Elem _ => Ok tt
   | NT_Prim _ => Ok tt
   | NT_Unit => Ok tt
@@ -968,6 +1549,7 @@ Fixpoint validate_value_holes_declared
   | NT_Comb _ Ts => validate_values Ts
   | NT_Map entries => validate_entries entries
   | NE_Unit => Ok tt
+  | NE_TRep T1 => validate_value_holes_declared holenames T1
   | NE_Elem _ => Ok tt
   | NE_Prim _ => Ok tt
   | NE_Sing v => validate_value_holes_declared holenames v
