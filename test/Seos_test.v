@@ -8,6 +8,369 @@ Import MonadNotation.
 Open Scope list_scope.
 Open Scope monad_scope.
 
+
+(* ================================================================ *)
+(* Проверки infer_prod_sort                                         *)
+(* ================================================================ *)
+
+Example infer_prod_sort_empty :
+  infer_prod_sort (infer []) 0 [] =
+  Ok (NT_Sort 0).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_prod_sort_level_zero :
+  infer_prod_sort
+    (infer [])
+    0
+    [CT_Unit; CT_Nat] =
+  Ok (NT_Sort 0).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_prod_sort_max_level :
+  infer_prod_sort
+    (infer [])
+    0
+    [CT_Unit; CT_Sort 2; CT_Sort 1] =
+  Ok (NT_Sort 3).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_prod_sort_preserves_initial_level :
+  infer_prod_sort
+    (infer [])
+    5
+    [CT_Sort 2; CT_Unit] =
+  Ok (NT_Sort 5).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_prod_sort_rejects_non_type_first :
+  infer_prod_sort
+    (infer [])
+    0
+    [CE_Nat 1; CT_Unit] =
+  Err (TypeErr_ExpectedTypeInstead NT_Nat).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_prod_sort_rejects_non_type_later :
+  infer_prod_sort
+    (infer [])
+    0
+    [CT_Sort 2; CE_Elem "x"] =
+  Err (TypeErr_ExpectedTypeInstead (NT_Elem "x")).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_prod_sort_stops_at_first_non_type :
+  infer_prod_sort
+    (infer [])
+    0
+    [CT_Sort 1; CE_Nat 0; CT_Sort 5] =
+  Err (TypeErr_ExpectedTypeInstead NT_Nat).
+Proof.
+  reflexivity.
+Qed.
+
+(* Проверка infer, использующего infer_prod_sort для CT_Prod. *)
+
+Example infer_prod_type_max_level :
+  infer
+    []
+    (CT_Prod [CT_Unit; CT_Sort 2; CT_Sort 1]) =
+  Ok (NT_Sort 3).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_prod_type_rejects_non_type :
+  infer
+    []
+    (CT_Prod [CT_Unit; CE_Nat 1]) =
+  Err (TypeErr_ExpectedTypeInstead NT_Nat).
+Proof.
+  reflexivity.
+Qed.
+
+
+(* ================================================================ *)
+(* Проверки infer_value_sort_level                                  *)
+(* ================================================================ *)
+
+Example infer_value_sort_level_sort :
+  infer_value_sort_level (NT_Sort 3) = 4.
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_value_sort_level_empty_comb_type :
+  infer_value_sort_level (NT_Comb "T" []) = 0.
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_value_sort_level_comb_type_arguments :
+  infer_value_sort_level
+    (NT_Comb "T" [NT_Sort 1; NT_Sort 4]) =
+  5.
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_value_sort_level_empty_expr_comb :
+  infer_value_sort_level
+    (NE_Comb (NT_Sort 3) []) =
+  4.
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_value_sort_level_empty_expr_comb_nested_ctor :
+  infer_value_sort_level
+    (NE_Comb
+      (NE_Comb (NT_Sort 2) [])
+      []) =
+  3.
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_value_sort_level_expr_comb_ctor_dominates :
+  infer_value_sort_level
+    (NE_Comb
+      (NT_Sort 4)
+      [NT_Sort 1; NT_Unit]) =
+  5.
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_value_sort_level_expr_comb_argument_dominates :
+  infer_value_sort_level
+    (NE_Comb
+      (NT_Sort 1)
+      [NT_Sort 3; NT_Unit]) =
+  4.
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_value_sort_level_map :
+  infer_value_sort_level
+    (NT_Map
+      [(NT_Sort 1, NT_Sort 3);
+       (NT_Unit, NT_Sort 2)]) =
+  4.
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_sing_sort_empty_expr_comb :
+  infer_sing_sort
+    (NE_Comb (NT_Sort 3) []) =
+  Ok (NT_Sort 4).
+Proof.
+  reflexivity.
+Qed.
+
+
+(* ================================================================ *)
+(* Проверки infer_map_sort                                          *)
+(* ================================================================ *)
+
+Example infer_map_sort_empty :
+  infer_map_sort
+    (infer [])
+    []
+    0
+    [] =
+  Ok (NT_Sort 0).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_sort_single_entry :
+  infer_map_sort
+    (infer [])
+    []
+    0
+    [(CT_Unit, CT_Nat)] =
+  Ok (NT_Sort 0).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_sort_max_key_level :
+  infer_map_sort
+    (infer [])
+    []
+    0
+    [(CT_Sort 3, CT_Unit)] =
+  Ok (NT_Sort 4).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_sort_max_value_level :
+  infer_map_sort
+    (infer [])
+    []
+    0
+    [(CT_Unit, CT_Sort 3)] =
+  Ok (NT_Sort 4).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_sort_max_level_across_entries :
+  infer_map_sort
+    (infer [])
+    []
+    0
+    [(CT_Sort 1, CT_Unit);
+     (CT_Nat, CT_Sort 4);
+     (CT_Elem "k", CT_Sort 2)] =
+  Ok (NT_Sort 5).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_sort_preserves_initial_level :
+  infer_map_sort
+    (infer [])
+    []
+    7
+    [(CT_Sort 2, CT_Sort 4)] =
+  Ok (NT_Sort 7).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_sort_rejects_non_type_key :
+  infer_map_sort
+    (infer [])
+    []
+    0
+    [(CE_Nat 1, CT_Unit)] =
+  Err (TypeErr_ExpectedTypeInstead NT_Nat).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_sort_rejects_non_type_value :
+  infer_map_sort
+    (infer [])
+    []
+    0
+    [(CT_Unit, CE_Nat 1)] =
+  Err (TypeErr_ExpectedTypeInstead NT_Nat).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_sort_rejects_non_type_value_after_level_update :
+  infer_map_sort
+    (infer [])
+    []
+    0
+    [(CT_Sort 3, CE_Elem "not-a-type")] =
+  Err
+    (TypeErr_ExpectedTypeInstead
+      (NT_Elem "not-a-type")).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_sort_duplicate_key :
+  infer_map_sort
+    (infer [])
+    []
+    0
+    [(CT_Unit, CT_Nat);
+     (CT_Unit, CT_Sort 2)] =
+  Err (TypeErr_DuplicateMapKey NT_Unit).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_sort_duplicate_normalized_sort_key :
+  infer_map_sort
+    (infer [])
+    []
+    0
+    [(CT_Sort 2, CT_Unit);
+     (CT_Sort 2, CT_Nat)] =
+  Err (TypeErr_DuplicateMapKey (NT_Sort 2)).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_sort_respects_seen_keys :
+  infer_map_sort
+    (infer [])
+    [NT_Unit]
+    0
+    [(CT_Unit, CT_Nat)] =
+  Err (TypeErr_DuplicateMapKey NT_Unit).
+Proof.
+  reflexivity.
+Qed.
+
+(* Проверки infer, использующего infer_map_sort для CT_Map. *)
+
+Example infer_map_type_valid :
+  infer
+    []
+    (CT_Map
+      [(CT_Unit, CT_Sort 2);
+       (CT_Nat, CT_Sort 4)]) =
+  Ok (NT_Sort 5).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_type_rejects_non_type_key :
+  infer
+    []
+    (CT_Map [(CE_Nat 1, CT_Unit)]) =
+  Err (TypeErr_ExpectedTypeInstead NT_Nat).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_type_rejects_non_type_value :
+  infer
+    []
+    (CT_Map [(CT_Unit, CE_Elem "value")]) =
+  Err
+    (TypeErr_ExpectedTypeInstead
+      (NT_Elem "value")).
+Proof.
+  reflexivity.
+Qed.
+
+Example infer_map_type_rejects_duplicate_key :
+  infer
+    []
+    (CT_Map
+      [(CT_Elem "key", CT_Unit);
+       (CT_Elem "key", CT_Nat)]) =
+  Err
+    (TypeErr_DuplicateMapKey
+      (NT_Elem "key")).
+Proof.
+  reflexivity.
+Qed.
+
+
 (* Тривиальный пример хорошей программы *)
 Example example_good_prog0 := [
   SC_NewAbbr "minprod" (SE_Prod [SE_Elem "bla"; SE_Unit]); 

@@ -123,6 +123,10 @@ Inductive source_command : Type :=
 Definition source_prog : Type :=
   list source_command.
 
+Inductive NameKind : Type :=
+  | NK_Abbr
+  | NK_Comb.
+
 Inductive error : Type :=
   | InternalErr_UnificationFuelExhausted : error
   | Err_NotImplemented : error
@@ -130,6 +134,7 @@ Inductive error : Type :=
   | Err_UnboundHole : string -> error
   | Err_DuplicateAbbr : Name -> error
   | Err_InvalidApp : core_term -> core_term -> error
+  | Err_NameKindMismatch : Name -> NameKind -> NameKind -> error
   | TypeErr_InvalidApp : norm_type -> norm_type -> error
   | TypeErr_UseHole : norm_type -> error
   | TypeErr_UndeclaredHole : Name -> error
@@ -148,10 +153,11 @@ Inductive error : Type :=
   | TypeErr_UsePrimInDeclCombParam : list norm_type -> error
   | TypeErr_UsePrimInDeclCombCtor : norm_type -> error
   | TypeErr_CombClosed : TypeName -> error
-  | TypeErr_UnknownCombSignature : core_type -> error 
+  | TypeErr_UnknownCombSignature : core_type -> error
   | TypeErr_Mismatch : norm_type -> norm_type -> error
   | TypeErr_ListMismatch : list norm_type -> list norm_type -> error
-  | TypeErr_ExpectedTypeInstead : value -> error 
+  | TypeErr_ExpectedTypeInstead : value -> error
+  | CoreTypeErr_ExpectedTypeInstead : core_term -> error 
   | ExprErr_InvalidProd : core_term -> error
   | ExprErr_ExpectedAbbr : Name -> error
   | ExprErr_InvalidApp : value -> value -> error
@@ -963,10 +969,13 @@ Fixpoint infer_value_sort_level (nt : value) : nat :=
     | NE_Nat _ => 0
     | NE_Prod x1 x2 xs => list_max (map infer_value_sort_level (x1 :: x2 :: xs))
     | NE_Comb ctor args =>
-        let l1 := infer_value_sort_level ctor in
+        let ctor_level := infer_value_sort_level ctor in
         match args with
-        | [] => 0
-        | xs => max l1 (list_max (map infer_value_sort_level xs))
+        | [] => ctor_level
+        | _ =>
+            Nat.max
+              ctor_level
+              (list_max (map infer_value_sort_level args))
         end
     | NE_Map xs =>
         match xs with
@@ -987,13 +996,11 @@ Fixpoint infer_prod_sort
   | [] => Ok (NT_Sort level)
   | t :: rest =>
       tyt <- f t ;;
-      let newlevel :=
-        match tyt with
-        | NT_Sort u => if Nat.ltb level u then u else level
-        | _ => level
-        end
-      in
-      infer_prod_sort f newlevel rest
+      match tyt with
+      | NT_Sort u =>
+          infer_prod_sort f (Nat.max level u) rest
+      | other => Err (TypeErr_ExpectedTypeInstead other)
+      end
   end.
 
 Fixpoint infer_map_sort
@@ -1003,29 +1010,31 @@ Fixpoint infer_map_sort
     (entries : list (core_type * core_type))
     {struct entries}
   : result norm_type :=
-    match entries with
-    | [] => Ok (NT_Sort level)
-    | (k, v) :: rest =>
-        nk <- eval k;;
-        if value_mem nk seen_key_types
-        then Err (TypeErr_DuplicateMapKey nk)
-        else
-          k_sort <- f k ;;
-          tyv <- f v ;;
-          let newlevel :=
-            match k_sort with
-            | NT_Sort u => if Nat.ltb level u then u else level
-            | _ => level
+  match entries with
+  | [] => Ok (NT_Sort level)
+  | (k, v) :: rest =>
+      k_sort <- f k ;;
+      match k_sort with
+      | NT_Sort k_level =>
+          nk <- eval k ;;
+          if value_mem nk seen_key_types then
+            Err (TypeErr_DuplicateMapKey nk)
+          else
+            v_sort <- f v ;;
+            match v_sort with
+            | NT_Sort v_level =>
+                infer_map_sort
+                  f
+                  (nk :: seen_key_types)
+                  (Nat.max level (Nat.max k_level v_level))
+                  rest
+            | other =>
+                Err (TypeErr_ExpectedTypeInstead other)
             end
-          in
-          let newlevel2 :=
-            match tyv with
-            | NT_Sort u => if Nat.ltb newlevel u then u else newlevel
-            | _ => newlevel
-            end
-          in
-          infer_map_sort f (nk :: seen_key_types) newlevel2 rest
-    end.
+      | other =>
+          Err (TypeErr_ExpectedTypeInstead other)
+      end
+  end.
 
 Fixpoint infer
     (Gamma : type_context)
@@ -1039,14 +1048,14 @@ Fixpoint infer
   | CT_Elem _ => Ok (NT_Sort 0)
   | CT_Prim _ => Ok (NT_Sort 0)
   | CT_Sing e =>
-      t <- infer Gamma e;;
+      _ <- infer Gamma e;;
       v <- eval e;;
       infer_sing_sort v
   | CT_TRep t => 
         tyt <- infer Gamma t;;
         match tyt with
         | NT_Sort s => Ok (NT_Sort s)
-        | xt => Err (TypeErr_Mismatch xt (NT_Sort 0))
+        | _ => Err (CoreTypeErr_ExpectedTypeInstead t)
         end
   | CT_Nat => Ok (NT_Sort 0)
   | CT_Prod xs => 
@@ -1067,14 +1076,17 @@ Fixpoint infer
               Err (ExprErr_UseHole tm)
           else
               Ok (NT_TRep T)
-      | xt => Err (TypeErr_Mismatch xt (NT_Sort 0))
+      | _ => Err (CoreTypeErr_ExpectedTypeInstead t)
       end
   | CE_Elem e => Ok (NT_Elem e)
   | CE_Prim p => Ok (NT_Prim p)
   | CE_Sing e => 
     _ <- infer Gamma e;;
     v <- eval e;;
-    Ok (NT_Sing v)
+    if value_contains_hole v then
+      Err (TypeErr_UseHole v)
+    else
+      Ok (NT_Sing v)
   | CE_Nat _ => Ok NT_Nat
   | CE_Prod xs => 
       match xs with
@@ -1130,10 +1142,6 @@ Definition initial_state : machine_state :=
   {| ms_type_ctx := [];
      ms_last_type := NT_Unit;
      ms_last_value := NE_Unit |}.
-
-Inductive NameKind : Type :=
-  | NK_Abbr
-  | NK_Comb.
 
 Definition def_context : Type := list (Name * NameKind * core_term).
 
@@ -1228,7 +1236,7 @@ Fixpoint elaborate_term
   | SE_Abbr X =>
       match lookup_def ctx X with
       | None => Err (Err_UnboundAbbr X)
-      | Some (NK_Comb, e') => Err (ExprErr_ExpectedAbbr X)
+      | Some (NK_Comb, _) => Err (Err_NameKindMismatch X NK_Comb NK_Abbr)
       | Some (NK_Abbr, e') => Ok e'
       end
   | SE_Unit => Ok CE_Unit
