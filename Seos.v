@@ -157,7 +157,8 @@ Inductive error : Type :=
   | TypeErr_Mismatch : norm_type -> norm_type -> error
   | TypeErr_ListMismatch : list norm_type -> list norm_type -> error
   | TypeErr_ExpectedTypeInstead : value -> error
-  | CoreTypeErr_ExpectedTypeInstead : core_term -> error 
+  | CoreTypeErr_ExpectedTypeInstead : core_term -> error
+  | CoreTypeErr_DuplicateMapKey : core_type -> error
   | ExprErr_InvalidProd : core_term -> error
   | ExprErr_ExpectedAbbr : Name -> error
   | ExprErr_InvalidApp : value -> value -> error
@@ -362,24 +363,29 @@ Fixpoint infer_map_entries
     | (key, val) :: rest =>
         match f key with
         | Err e => Err e
-        | Ok normalized_key_type =>
-            if value_mem normalized_key_type seen_key_types
-            then Err (TypeErr_DuplicateMapKey normalized_key_type)
-            else
-              match f val with
-              | Err e => Err e
-              | Ok normalized_value_type =>
-                  match
-                    infer_map_entries f (normalized_key_type :: seen_key_types) rest
-                  with
+        | Ok normalized_key_sort =>
+            match normalized_key_sort with
+            | NT_Sort _ =>
+                normalized_key <- eval key;;
+                if value_mem normalized_key seen_key_types
+                then Err (CoreTypeErr_DuplicateMapKey key)
+                else
+                  match f val with
                   | Err e => Err e
-                  | Ok rest_types =>
-                      Ok
-                        ((normalized_key_type,
-                          normalized_value_type)
-                         :: rest_types)
+                  | Ok normalized_value_type =>
+                      match
+                        infer_map_entries f (normalized_key :: seen_key_types) rest
+                      with
+                      | Err e => Err e
+                      | Ok rest_types =>
+                          Ok
+                            ((normalized_key,
+                              normalized_value_type)
+                             :: rest_types)
+                      end
                   end
-              end
+            | _ => Err (CoreTypeErr_ExpectedTypeInstead key)
+            end
         end
     end.
 

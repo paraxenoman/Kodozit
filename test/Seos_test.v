@@ -1415,7 +1415,7 @@ Proof.
   reflexivity.
 Qed.
 
-Example core_type_beq_map_permutation :
+Example value_beq_map_permutation :
   value_beq
     (NT_Map
        [(NT_Elem "K1", NT_Elem "V1");
@@ -1428,7 +1428,7 @@ Proof.
   reflexivity.
 Qed.
 
-Example core_type_beq_map_different_values :
+Example value_beq_map_different_values :
   value_beq
     (NT_Map
        [(NT_Elem "K1", NT_Elem "V1");
@@ -1441,7 +1441,7 @@ Proof.
   reflexivity.
 Qed.
 
-Example core_type_beq_map_different_lengths :
+Example value_beq_map_different_lengths :
   value_beq
     (NT_Map
        [(NT_Elem "K1", NT_Elem "V1")])
@@ -1453,27 +1453,14 @@ Proof.
   reflexivity.
 Qed.
 
-Example value_beq_map_permutation :
-  value_beq
-    (NE_Map
-       [(NE_Elem "K1", NE_Elem "V1");
-        (NE_Elem "K2", NE_Elem "V2")])
-    (NE_Map
-       [(NE_Elem "K2", NE_Elem "V2");
-        (NE_Elem "K1", NE_Elem "V1")])
-  = true.
-Proof.
-  reflexivity.
-Qed.
-
 Example value_beq_map_same_keys_different_values :
   value_beq
     (NE_Map
-       [(NE_Elem "K1", NE_Elem "V1");
-        (NE_Elem "K2", NE_Elem "V2")])
+       [(NT_Elem "K1", NE_Elem "V1");
+        (NT_Elem "K2", NE_Elem "V2")])
     (NE_Map
-       [(NE_Elem "K2", NE_Elem "X");
-        (NE_Elem "K1", NE_Elem "V1")])
+       [(NT_Elem "K2", NE_Elem "X");
+        (NT_Elem "K1", NE_Elem "V1")])
   = false.
 Proof.
   reflexivity.
@@ -1482,23 +1469,11 @@ Qed.
 Example value_beq_map_different_keys :
   value_beq
     (NE_Map
-       [(NE_Elem "K1", NE_Elem "V1");
-        (NE_Elem "K2", NE_Elem "V2")])
+       [(NT_Elem "K1", NE_Elem "V1");
+        (NT_Elem "K2", NE_Elem "V2")])
     (NE_Map
-       [(NE_Elem "K3", NE_Elem "V2");
-        (NE_Elem "K1", NE_Elem "V1")])
-  = false.
-Proof.
-  reflexivity.
-Qed.
-
-Example value_beq_map_different_lengths :
-  value_beq
-    (NE_Map
-       [(NE_Elem "K1", NE_Elem "V1")])
-    (NE_Map
-       [(NE_Elem "K1", NE_Elem "V1");
-        (NE_Elem "K2", NE_Elem "V2")])
+       [(NT_Elem "K3", NE_Elem "V2");
+        (NT_Elem "K1", NE_Elem "V1")])
   = false.
 Proof.
   reflexivity.
@@ -1507,15 +1482,15 @@ Qed.
 Example value_beq_map_nested_permutation :
   value_beq
     (NE_Map
-       [(NE_Elem "outer",
+       [(NT_Elem "outer",
          NE_Map
-           [(NE_Elem "K1", NE_Elem "V1");
-            (NE_Elem "K2", NE_Elem "V2")])])
+           [(NT_Elem "K1", NE_Elem "V1");
+            (NT_Elem "K2", NE_Elem "V2")])])
     (NE_Map
-       [(NE_Elem "outer",
+       [(NT_Elem "outer",
          NE_Map
-           [(NE_Elem "K2", NE_Elem "V2");
-            (NE_Elem "K1", NE_Elem "V1")])])
+           [(NT_Elem "K2", NE_Elem "V2");
+            (NT_Elem "K1", NE_Elem "V1")])])
   = true.
 Proof.
   reflexivity.
@@ -1524,17 +1499,17 @@ Qed.
 Example value_beq_map_entry_permutation_and_nested_permutation :
   value_beq
     (NE_Map
-       [(NE_Elem "A",
+       [(NT_Elem "A",
          NE_Map
-           [(NE_Elem "K1", NE_Elem "V1");
-            (NE_Elem "K2", NE_Elem "V2")]);
-        (NE_Elem "B", NE_Elem "VB")])
+           [(NT_Elem "K1", NE_Elem "V1");
+            (NT_Elem "K2", NE_Elem "V2")]);
+        (NT_Elem "B", NE_Elem "VB")])
     (NE_Map
-       [(NE_Elem "B", NE_Elem "VB");
-        (NE_Elem "A",
+       [(NT_Elem "B", NE_Elem "VB");
+        (NT_Elem "A",
          NE_Map
-           [(NE_Elem "K2", NE_Elem "V2");
-            (NE_Elem "K1", NE_Elem "V1")])])
+           [(NT_Elem "K2", NE_Elem "V2");
+            (NT_Elem "K1", NE_Elem "V1")])])
   = true.
 Proof.
   reflexivity.
@@ -1543,13 +1518,13 @@ Qed.
 Example value_beq_map_duplicate_multiplicity_equal :
   value_beq
     (NE_Map
-       [(NE_Elem "K", NE_Elem "V");
-        (NE_Elem "K", NE_Elem "V");
-        (NE_Elem "X", NE_Elem "Y")])
+       [(NT_Elem "K", NE_Elem "V");
+        (NT_Elem "K", NE_Elem "V");
+        (NT_Elem "X", NE_Elem "Y")])
     (NE_Map
-       [(NE_Elem "X", NE_Elem "Y");
-        (NE_Elem "K", NE_Elem "V");
-        (NE_Elem "K", NE_Elem "V")])
+       [(NT_Elem "X", NE_Elem "Y");
+        (NT_Elem "K", NE_Elem "V");
+        (NT_Elem "K", NE_Elem "V")])
   = true.
 Proof.
   reflexivity.
@@ -1558,11 +1533,11 @@ Qed.
 Example value_beq_map_duplicate_multiplicity_different :
   value_beq
     (NE_Map
-       [(NE_Elem "K", NE_Elem "V");
-        (NE_Elem "K", NE_Elem "V")])
+       [(NT_Elem "K", NE_Elem "V");
+        (NT_Elem "K", NE_Elem "V")])
     (NE_Map
-       [(NE_Elem "K", NE_Elem "V");
-        (NE_Elem "X", NE_Elem "Y")])
+       [(NT_Elem "K", NE_Elem "V");
+        (NT_Elem "X", NE_Elem "Y")])
   = false.
 Proof.
   reflexivity.
@@ -1581,15 +1556,14 @@ Proof.
   reflexivity.
 Qed.
 
-
-Example infer_map_duplicate_key_test :
+Example infer_map_key_must_be_type_test :
   infer
     []
     (CE_Map
        [(CE_Elem "a", CE_Elem "1");
-        (CE_Elem "a", CE_Elem "2")])
+        (CE_Elem "b", CE_Elem "2")])
   =
-  Err (TypeErr_DuplicateMapKey (NT_Elem "a")).
+  Err (CoreTypeErr_ExpectedTypeInstead (CE_Elem "a")).
 Proof.
   reflexivity.
 Qed.
@@ -1597,18 +1571,18 @@ Qed.
 Example eval_map_duplicate_key_test :
   eval_typed []
     (CE_Map
-       [(CE_Elem "a", CE_Elem "1");
-        (CE_Elem "a", CE_Elem "2")])
+       [(CT_Elem "a", CE_Elem "1");
+        (CT_Elem "a", CE_Elem "2")])
   =
-  Err (TypeErr_DuplicateMapKey (NT_Elem "a")).
+  Err (CoreTypeErr_DuplicateMapKey (CT_Elem "a")).
 Proof.
   reflexivity.
 Qed.
 
 Example map_expr : core_expr :=
   CE_Map
-    [(CE_Elem "a", CE_Elem "1");
-     (CE_Elem "b", CE_Prod [CE_Elem "x"; CE_Elem "y"])].
+    [(CT_Elem "a", CE_Elem "1");
+     (CT_Elem "b", CE_Prod [CE_Elem "x"; CE_Elem "y"])].
 
 Example infer_map_expr_test :
   infer [] map_expr =
@@ -1625,10 +1599,10 @@ Example eval_map_expr_test :
   eval_typed [] map_expr 
   =
   Ok
-   (NE_Map
-    [(NE_Elem "a", NE_Elem "1"); (NE_Elem "b", NE_Prod (NE_Elem "x") (NE_Elem "y") [])],
-   NT_Map
-    [(NT_Elem "a", NT_Elem "1"); (NT_Elem "b", NT_Prod (NT_Elem "x") (NT_Elem "y") [])]).
+         (NE_Map
+            [(NT_Elem "a", NE_Elem "1"); (NT_Elem "b", NE_Prod (NE_Elem "x") (NE_Elem "y") [])],
+          NT_Map
+            [(NT_Elem "a", NT_Elem "1"); (NT_Elem "b", NT_Prod (NT_Elem "x") (NT_Elem "y") [])]).
 Proof.
   reflexivity.
 Qed.
