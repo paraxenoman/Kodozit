@@ -1546,7 +1546,7 @@ Fixpoint validate_value_holes_declared
       map_result_unit (validate_pair (validate_value_holes_declared holenames)) entries
   end.
 
-Definition validate_type_pattern
+Fixpoint validate_type_pattern
     (T : norm_type)
   : result unit :=
   match T with
@@ -1556,13 +1556,12 @@ Definition validate_type_pattern
   | NT_Elem _
   | NT_Nat
   | NT_Sing _
-  | NT_Prim _
-  | NT_TRep _
-  | NT_Prod _ _ _
-  | NT_Comb _ _
-  | NT_Map _ => Ok tt
-  | _ =>
-      Err (TypeErr_ExpectedTypeInstead T)
+  | NT_Prim _ => Ok tt
+  | NT_TRep T1 => validate_type_pattern T1
+  | NT_Prod T1 T2 Ts => map_result_unit validate_type_pattern (T1 :: T2 :: Ts)
+  | NT_Comb _ Ts => map_result_unit validate_type_pattern Ts
+  | NT_Map entries => map_result_unit (validate_pair validate_type_pattern) entries
+  | _ => Err (TypeErr_ExpectedTypeInstead T)
   end.
 
 Fixpoint validate_type_pattern_list
