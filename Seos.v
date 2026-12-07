@@ -1042,6 +1042,14 @@ Fixpoint infer_map_sort
       end
   end.
 
+Fixpoint comb_type_declared (Gamma : type_context) (TN : TypeName) : bool :=
+  match Gamma with
+  | [] => false
+  | BindCombType TN' _ _ _ :: rest =>
+      if eqb TN TN' then true else comb_type_declared rest TN
+  | _ :: rest => comb_type_declared rest TN
+  end.
+
 Fixpoint infer
     (Gamma : type_context)
     (tm : core_term)
@@ -1070,7 +1078,11 @@ Fixpoint infer
       | [y] => Err (TypeErr_InvalidProd tm)
       | y1 :: y2 :: ys => infer_prod_sort (infer Gamma) 0 xs
       end
-  | CT_Comb _ xs => infer_prod_sort (infer Gamma) 0 xs
+  | CT_Comb tn xs =>
+    if comb_type_declared Gamma tn then
+      infer_prod_sort (infer Gamma) 0 xs
+    else
+      Err (TypeErr_UnknownCombType tn)
   | CT_Map xs => infer_map_sort (infer Gamma) [] 0 xs
   | CE_Unit => Ok NT_Unit
   | CE_TRep t =>
@@ -1318,14 +1330,6 @@ Definition elaborate_command
       Ok
         {| ec_elaboration_state := est;
            ec_core_command := Some (CC_Eval e') |}
-  end.
-
-Fixpoint comb_type_declared (Gamma : type_context) (TN : TypeName) : bool :=
-  match Gamma with
-  | [] => false
-  | BindCombType TN' _ _ _ :: rest =>
-      if eqb TN TN' then true else comb_type_declared rest TN
-  | _ :: rest => comb_type_declared rest TN
   end.
 
 Fixpoint comb_type_closed (Gamma : type_context) (TN : TypeName) : bool :=
