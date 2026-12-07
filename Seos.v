@@ -1597,36 +1597,44 @@ Definition exec_core_command
       if comb_type_closed Gamma tn then
         Err (TypeErr_CombClosed tn)
       else
-        match eval ctortype with
+        match infer (ms_type_ctx st) ctortype with
         | Err e => Err e
-        | Ok nrmctortype =>
-            if value_contains_hole nrmctortype then
-              Err (TypeErr_UseHole nrmctortype)
-            else
-            if value_contains_prim nrmctortype then
-              Err (TypeErr_UsePrimInDeclCombCtor nrmctortype)
-            else
-              match validate_map_pattern_keys nrmctortype with
-              | Err e => Err e
-              | Ok _ =>
-                  match normal_type_comb_lookup Gamma nrmctortype with
-                  | Some (oldtn, _, _, _) =>
-                      Err (TypeErr_DuplicateCombSignature oldtn nrmctortype)
-                  | None =>
-                      nrmargs <- map_result eval args ;;
-                      if existsb value_contains_prim nrmargs then
-                        Err (TypeErr_UsePrimInDeclCombParam nrmargs)
-                      else
-                        _ <- validate_hole_declaration holenames nrmargs ;;
-                        _ <- validate_list validate_map_pattern_keys nrmargs ;; 
-                        Ok
-                          {| ms_type_ctx :=
-                               BindCombType tn nrmctortype holenames nrmargs
-                               :: Gamma;
-                             ms_last_type := ms_last_type st;
-                             ms_last_value := ms_last_value st |}
-                  end 
-              end
+        | Ok normalized_ctor_sort =>
+            match normalized_ctor_sort with
+            | NT_Sort _ =>
+                match eval ctortype with
+                | Err e => Err e
+                | Ok nrmctortype =>
+                    if value_contains_hole nrmctortype then
+                      Err (TypeErr_UseHole nrmctortype)
+                    else
+                    if value_contains_prim nrmctortype then
+                      Err (TypeErr_UsePrimInDeclCombCtor nrmctortype)
+                    else
+                      match validate_map_pattern_keys nrmctortype with
+                      | Err e => Err e
+                      | Ok _ =>
+                          match normal_type_comb_lookup Gamma nrmctortype with
+                          | Some (oldtn, _, _, _) =>
+                              Err (TypeErr_DuplicateCombSignature oldtn nrmctortype)
+                          | None =>
+                              nrmargs <- map_result eval args ;;
+                              if existsb value_contains_prim nrmargs then
+                                Err (TypeErr_UsePrimInDeclCombParam nrmargs)
+                              else
+                                _ <- validate_hole_declaration holenames nrmargs ;;
+                                _ <- validate_list validate_map_pattern_keys nrmargs ;; 
+                                Ok
+                                  {| ms_type_ctx :=
+                                       BindCombType tn nrmctortype holenames nrmargs
+                                       :: Gamma;
+                                     ms_last_type := ms_last_type st;
+                                     ms_last_value := ms_last_value st |}
+                          end 
+                      end
+                end
+            | _ => Err (CoreTypeErr_ExpectedTypeInstead ctortype)
+            end
         end
   | CC_Eval e =>
     vT <- eval_typed Gamma e ;;
