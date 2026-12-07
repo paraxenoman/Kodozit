@@ -200,17 +200,20 @@ Fixpoint map_result
       Ok (T1' :: rest')
   end.
 
-Fixpoint validate_list
+Definition map_result_unit 
+    {I R: Type}
+    (f : I -> result R)
+    (Ts : list I)
+    : result unit :=
+    _ <- map_result f Ts;;
+    Ok tt.
+
+Definition validate_pair
       {A : Type}
       (f : A -> result unit)
-      (Ts : list A)
+      (p : (A * A))
     : result unit :=
-    match Ts with
-    | [] => Ok tt
-    | T1 :: rest =>
-        _ <- f T1 ;;
-        validate_list f rest
-    end.
+        _ <- f (fst p) ;; f (snd p).
 
 Inductive TypeBinding : Type :=
   | BindCombType : TypeName -> norm_type -> list string -> list norm_type -> TypeBinding
@@ -1435,8 +1438,7 @@ Fixpoint validate_map_pattern_keys
           Err
             (TypeErr_DuplicateMapPatternKey key)
         else
-          _ <- validate_map_pattern_keys key ;;
-          _ <- validate_map_pattern_keys value ;;
+          _ <- map_result validate_map_pattern_keys [key; value] ;;
           validate_entries
             (key :: seen_keys)
             rest
@@ -1451,11 +1453,8 @@ Fixpoint validate_map_pattern_keys
   | NT_Unit => Ok tt
   | NT_Nat => Ok tt
   | NT_Sing v => validate_map_pattern_keys v
-  | NT_Prod T1 T2 rest =>
-      _ <- validate_map_pattern_keys T1 ;;
-      _ <- validate_map_pattern_keys T2 ;;
-      validate_list validate_map_pattern_keys rest
-  | NT_Comb _ args => validate_list validate_map_pattern_keys args
+  | NT_Prod T1 T2 rest => map_result_unit validate_map_pattern_keys (T1 :: T2 :: rest)
+  | NT_Comb _ args => map_result_unit validate_map_pattern_keys args
   | NT_Map entries => validate_entries [] entries
   | NE_Unit => Ok tt
   | NE_TRep T1 => validate_map_pattern_keys T1
@@ -1463,13 +1462,8 @@ Fixpoint validate_map_pattern_keys
   | NE_Prim _ => Ok tt
   | NE_Sing v => validate_map_pattern_keys v
   | NE_Nat _ => Ok tt
-  | NE_Prod v1 v2 rest =>
-      _ <- validate_map_pattern_keys v1 ;;
-      _ <- validate_map_pattern_keys v2 ;;
-      validate_list validate_map_pattern_keys rest
-  | NE_Comb ctor args => 
-      _ <- validate_map_pattern_keys ctor ;;
-      validate_list validate_map_pattern_keys args
+  | NE_Prod v1 v2 rest => map_result_unit validate_map_pattern_keys (v1 :: v2 :: rest)
+  | NE_Comb ctor args => map_result_unit validate_map_pattern_keys (ctor :: args)
   | NE_Map entries => validate_entries [] entries
   end.
 
@@ -1523,26 +1517,6 @@ Fixpoint validate_value_holes_declared
     (holenames : list string)
     (T : norm_type)
   : result unit :=
-  let fix validate_values (Ts : list norm_type) : result unit :=
-      match Ts with
-      | [] => Ok tt
-      | T1 :: rest =>
-          match
-            validate_value_holes_declared holenames T1 with
-          | Err e => Err e
-          | Ok _ => validate_values rest
-          end
-      end
-  in
-  let fix validate_entries (entries : list (norm_type * norm_type)) : result unit :=
-      match entries with
-      | [] => Ok tt
-      | (K, V) :: rest =>
-          _ <- validate_value_holes_declared holenames K ;;
-          _ <- validate_value_holes_declared holenames V ;;
-          validate_entries rest
-      end
-  in
   match T with
   | NT_Sort _ => Ok tt
   | NT_Hole X =>
@@ -1556,40 +1530,56 @@ Fixpoint validate_value_holes_declared
   | NT_Unit => Ok tt
   | NT_Nat => Ok tt
   | NT_Sing v => validate_value_holes_declared holenames v
-  | NT_Prod T1 T2 Ts => validate_values (T1 :: T2 :: Ts)
-  | NT_Comb _ Ts => validate_values Ts
-  | NT_Map entries => validate_entries entries
+  | NT_Prod T1 T2 Ts => map_result_unit (validate_value_holes_declared holenames) (T1 :: T2 :: Ts)
+  | NT_Comb _ Ts => map_result_unit (validate_value_holes_declared holenames) Ts
+  | NT_Map entries => 
+      map_result_unit (validate_pair (validate_value_holes_declared holenames)) entries
   | NE_Unit => Ok tt
   | NE_TRep T1 => validate_value_holes_declared holenames T1
   | NE_Elem _ => Ok tt
   | NE_Prim _ => Ok tt
   | NE_Sing v => validate_value_holes_declared holenames v
   | NE_Nat _ => Ok tt
-  | NE_Prod v1 v2 vs => validate_values (v1 :: v2 :: vs)
-  | NE_Comb ctor args =>
-      _ <- validate_value_holes_declared holenames ctor;;
-      _ <- validate_values args;;
-      Ok tt
-  | NE_Map entries => validate_entries entries
+  | NE_Prod v1 v2 vs => map_result_unit (validate_value_holes_declared holenames) (v1 :: v2 :: vs)
+  | NE_Comb ctor args => map_result_unit (validate_value_holes_declared holenames) (ctor :: args)
+  | NE_Map entries => 
+      map_result_unit (validate_pair (validate_value_holes_declared holenames)) entries
   end.
 
-Fixpoint validate_argument_holes_declared
+Definition validate_type_pattern
+    (T : norm_type)
+  : result unit :=
+  match T with
+  | NT_Hole _
+  | NT_Sort _
+  | NT_Unit
+  | NT_Elem _
+  | NT_Nat
+  | NT_Sing _
+  | NT_Prim _
+  | NT_TRep _
+  | NT_Prod _ _ _
+  | NT_Comb _ _
+  | NT_Map _ => Ok tt
+  | _ =>
+      Err (TypeErr_ExpectedTypeInstead T)
+  end.
+
+Fixpoint validate_type_pattern_list
     (holenames : list string)
     (args : list norm_type)
   : result unit :=
   match args with
   | [] => Ok tt
   | T :: rest =>
-      _ <- validate_value_holes_declared holenames T ;;
-      validate_argument_holes_declared holenames rest
+      _ <- validate_type_pattern T;;
+      if value_contains_prim T then
+        Err (TypeErr_UsePrimInDeclCombParam args)
+      else
+        _ <- validate_value_holes_declared holenames T ;;
+        _ <- validate_map_pattern_keys T;;
+        validate_type_pattern_list holenames rest
   end.
-
-
-Definition validate_hole_declaration (holenames : list string) (args : list norm_type)
-  : result unit :=
-  _ <- validate_unique_holenames holenames ;;
-  _ <- validate_declared_holes_used holenames args ;;
-  validate_argument_holes_declared holenames args.
 
 Definition exec_core_command
     (st : machine_state)
@@ -1622,18 +1612,16 @@ Definition exec_core_command
                           | Some (oldtn, _, _, _) =>
                               Err (TypeErr_DuplicateCombSignature oldtn nrmctortype)
                           | None =>
+                              _ <- validate_unique_holenames holenames;;
                               nrmargs <- map_result eval args ;;
-                              if existsb value_contains_prim nrmargs then
-                                Err (TypeErr_UsePrimInDeclCombParam nrmargs)
-                              else
-                                _ <- validate_hole_declaration holenames nrmargs ;;
-                                _ <- validate_list validate_map_pattern_keys nrmargs ;; 
-                                Ok
-                                  {| ms_type_ctx :=
-                                       BindCombType tn nrmctortype holenames nrmargs
-                                       :: Gamma;
-                                     ms_last_type := ms_last_type st;
-                                     ms_last_value := ms_last_value st |}
+                              _ <- validate_declared_holes_used holenames nrmargs;;
+                              _ <- validate_type_pattern_list holenames nrmargs;;
+                              Ok
+                                {| ms_type_ctx :=
+                                     BindCombType tn nrmctortype holenames nrmargs
+                                     :: Gamma;
+                                   ms_last_type := ms_last_type st;
+                                   ms_last_value := ms_last_value st |}
                           end 
                       end
                 end
@@ -1657,7 +1645,7 @@ Definition exec_core_command
           {| ms_type_ctx := CloseCombType tn :: Gamma;
              ms_last_type := ms_last_type st;
              ms_last_value := ms_last_value st |}
-  end. 
+  end.
 
 Fixpoint run_source_prog_aux
     (est : elaboration_state)
