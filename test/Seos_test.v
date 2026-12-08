@@ -8,73 +8,50 @@ Import MonadNotation.
 Open Scope list_scope.
 Open Scope monad_scope.
 
-
-(* ================================================================ *)
-(* Проверки infer_prod_sort                                         *)
-(* ================================================================ *)
-
 Example infer_prod_sort_empty :
-  infer_prod_sort (infer []) 0 [] =
+  infer [] (CT_Prod[]) =
   Ok (NT_Sort 0).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_prod_sort_level_zero :
-  infer_prod_sort
-    (infer [])
-    0
-    [CT_Unit; CT_Nat] =
+  infer [] (CT_Prod [CT_Unit; CT_Nat]) =
   Ok (NT_Sort 0).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_prod_sort_max_level :
-  infer_prod_sort
-    (infer [])
-    0
-    [CT_Unit; CT_Sort 2; CT_Sort 1] =
+  infer [] (CT_Prod [CT_Unit; CT_Sort 2; CT_Sort 1]) =
   Ok (NT_Sort 3).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_prod_sort_preserves_initial_level :
-  infer_prod_sort
-    (infer [])
-    5
-    [CT_Sort 2; CT_Unit] =
-  Ok (NT_Sort 5).
+  infer [] (CT_Prod [CT_Sort 2; CT_Unit]) =
+  Ok (NT_Sort 3).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_prod_sort_rejects_non_type_first :
-  infer_prod_sort
-    (infer [])
-    0
-    [CE_Nat 1; CT_Unit] =
+  infer [] (CT_Prod [CE_Nat 1; CT_Unit]) =
   Err (TypeErr_ExpectedTypeInstead NT_Nat).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_prod_sort_rejects_non_type_later :
-  infer_prod_sort
-    (infer [])
-    0
-    [CT_Sort 2; CE_Elem "x"] =
+  infer [] (CT_Prod [CT_Sort 2; CE_Elem "x"]) =
   Err (TypeErr_ExpectedTypeInstead (NT_Elem "x")).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_prod_sort_stops_at_first_non_type :
-  infer_prod_sort
-    (infer [])
-    0
-    [CT_Sort 1; CE_Nat 0; CT_Sort 5] =
+  infer [] (CT_Prod [CT_Sort 1; CE_Nat 0; CT_Sort 5]) =
   Err (TypeErr_ExpectedTypeInstead NT_Nat).
 Proof.
   reflexivity.
@@ -174,114 +151,73 @@ Proof.
 Qed.
 
 Example infer_sing_sort_empty_expr_comb :
-  infer_sing_sort
+  infer_value_sort_level
     (NE_Comb (NT_Sort 3) []) =
-  Ok (NT_Sort 4).
+  4.
 Proof.
   reflexivity.
 Qed.
 
-
-(* ================================================================ *)
-(* Проверки infer_map_sort                                          *)
-(* ================================================================ *)
-
 Example infer_map_sort_empty :
-  infer_map_sort
-    (infer [])
-    []
-    0
-    [] =
+  infer [] (CT_Map []) =
   Ok (NT_Sort 0).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_map_sort_single_entry :
-  infer_map_sort
-    (infer [])
-    []
-    0
-    [(CT_Unit, CT_Nat)] =
+  infer [] (CT_Map [(CT_Unit, CT_Nat)]) =
   Ok (NT_Sort 0).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_map_sort_max_key_level :
-  infer_map_sort
-    (infer [])
-    []
-    0
-    [(CT_Sort 3, CT_Unit)] =
+  infer [] (CT_Map [(CT_Sort 3, CT_Unit)]) =
   Ok (NT_Sort 4).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_map_sort_max_value_level :
-  infer_map_sort
-    (infer [])
-    []
-    0
-    [(CT_Unit, CT_Sort 3)] =
+  infer [] (CT_Map [(CT_Unit, CT_Sort 3)]) =
   Ok (NT_Sort 4).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_map_sort_max_level_across_entries :
-  infer_map_sort
-    (infer [])
-    []
-    0
-    [(CT_Sort 1, CT_Unit);
+  infer [] (CT_Map [(CT_Sort 1, CT_Unit);
      (CT_Nat, CT_Sort 4);
-     (CT_Elem "k", CT_Sort 2)] =
+     (CT_Elem "k", CT_Sort 2)]) =
   Ok (NT_Sort 5).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_map_sort_preserves_initial_level :
-  infer_map_sort
-    (infer [])
-    []
-    7
-    [(CT_Sort 2, CT_Sort 4)] =
-  Ok (NT_Sort 7).
+  infer [] (CT_Map [(CT_Sort 2, CT_Sort 4)]) =
+  Ok (NT_Sort 5).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_map_sort_rejects_non_type_key :
-  infer_map_sort
-    (infer [])
-    []
-    0
-    [(CE_Nat 1, CT_Unit)] =
+  infer [] (CT_Map [(CE_Nat 1, CT_Unit)]) =
   Err (TypeErr_ExpectedTypeInstead NT_Nat).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_map_sort_rejects_non_type_value :
-  infer_map_sort
-    (infer [])
-    []
-    0
-    [(CT_Unit, CE_Nat 1)] =
+  infer [] (CT_Map [(CT_Unit, CE_Nat 1)]) =
   Err (TypeErr_ExpectedTypeInstead NT_Nat).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_map_sort_rejects_non_type_value_after_level_update :
-  infer_map_sort
-    (infer [])
-    []
-    0
-    [(CT_Sort 3, CE_Elem "not-a-type")] =
+  infer [] (CT_Map [(CT_Sort 3, CE_Elem "not-a-type")]) =
   Err
     (TypeErr_ExpectedTypeInstead
       (NT_Elem "not-a-type")).
@@ -290,36 +226,17 @@ Proof.
 Qed.
 
 Example infer_map_sort_duplicate_key :
-  infer_map_sort
-    (infer [])
-    []
-    0
-    [(CT_Unit, CT_Nat);
-     (CT_Unit, CT_Sort 2)] =
+  infer [] (CT_Map [(CT_Unit, CT_Nat);
+     (CT_Unit, CT_Sort 2)]) =
   Err (TypeErr_DuplicateMapKey NT_Unit).
 Proof.
   reflexivity.
 Qed.
 
 Example infer_map_sort_duplicate_normalized_sort_key :
-  infer_map_sort
-    (infer [])
-    []
-    0
-    [(CT_Sort 2, CT_Unit);
-     (CT_Sort 2, CT_Nat)] =
+  infer [] (CT_Map [(CT_Sort 2, CT_Unit);
+     (CT_Sort 2, CT_Nat)]) =
   Err (TypeErr_DuplicateMapKey (NT_Sort 2)).
-Proof.
-  reflexivity.
-Qed.
-
-Example infer_map_sort_respects_seen_keys :
-  infer_map_sort
-    (infer [])
-    [NT_Unit]
-    0
-    [(CT_Unit, CT_Nat)] =
-  Err (TypeErr_DuplicateMapKey NT_Unit).
 Proof.
   reflexivity.
 Qed.
@@ -556,22 +473,10 @@ Example test_infer_ct_sing_expression_sing_current :
   Ok (NT_Sort 0).
 Proof. reflexivity. Qed.
 
-Example test_eval_ct_sing_unit_value_current :
-  eval
-    (CT_Sing CE_Unit) =
-  Ok (NT_Sing NE_Unit).
-Proof. reflexivity. Qed.
-
 Example test_infer_ct_sing_nat_type_current :
   infer []
     (CT_Sing CT_Nat) =
   Ok (NT_Sort 0).
-Proof. reflexivity. Qed.
-
-Example test_eval_ct_sing_nat_type_current :
-  eval
-    (CT_Sing CT_Nat) =
-  Ok (NT_Sing NT_Nat).
 Proof. reflexivity. Qed.
 
 Example test_eval_typed_ct_sing_nat_type_current :
@@ -598,12 +503,6 @@ Example test_infer_ct_sing_nat_value_current :
   infer []
     (CT_Sing (CE_Nat 1)) =
   Ok (NT_Sort 0).
-Proof. reflexivity. Qed.
-
-Example test_eval_ct_sing_nat_value_current :
-  eval
-    (CT_Sing (CE_Nat 1)) =
-  Ok (NT_Sing (NE_Nat 1)).
 Proof. reflexivity. Qed.
 
 Example test_eval_typed_ct_sing_nat_value_current :
@@ -640,13 +539,6 @@ Example test_ct_map_empty_expected :
   Ok (NT_Sort 0).
 Proof.
   reflexivity.
-Qed.
-
-Example test_ct_map_empty_infer_and_eval :
-  infer [] (CT_Map []) = Ok (NT_Sort 0) /\
-  eval (CT_Map []) = Ok (NT_Map []).
-Proof.
-  split; reflexivity.
 Qed.
 
 Example test_ct_map_distinct_keys :
@@ -756,38 +648,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example normal_type_hole_detected :
-  value_contains_hole
-    (NT_Comb "Box" [NT_Hole "A"])
-  = true.
-Proof.
-  reflexivity.
-Qed.
-
-Example normal_type_without_holes :
-  value_contains_hole
-    (NT_Prod
-      (NT_Elem "a")
-      (NT_Elem "b")
-      [])
-  = false.
-Proof.
-  reflexivity.
-Qed.
-
-Example duplicate_normal_map_key :
-  find_duplicate_map_key
-    []
-    [(NT_Unit, NT_Elem "v1");
-     (NT_Unit, NT_Elem "v2")]
-  =
-  Some NT_Unit.
-Proof.
-  reflexivity.
-Qed.
-
-Example unify_normal_hole :
-  unify_norm_type
+Example match_normal_hole :
+  match_norm_type
     []
     (NT_Hole "X")
     (NT_Elem "value")
@@ -797,8 +659,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_normal_bound_hole :
-  unify_norm_type
+Example match_normal_bound_hole :
+  match_norm_type
     [("X", NT_Elem "value")]
     (NT_Hole "X")
     (NT_Elem "value")
@@ -808,8 +670,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_normal_bound_hole_mismatch :
-  unify_norm_type
+Example match_normal_bound_hole_mismatch :
+  match_norm_type
     [("X", NT_Elem "first")]
     (NT_Hole "X")
     (NT_Elem "second")
@@ -822,8 +684,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_rejects_hole_in_actual :
-  unify_norm_type
+Example match_rejects_hole_in_actual :
+  match_norm_type
     []
     (NT_Hole "X")
     (NT_Comb "Box" [NT_Hole "Y"])
@@ -835,8 +697,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_normal_products :
-  unify_norm_type
+Example match_normal_products :
+  match_norm_type
     []
     (NT_Prod
       (NT_Hole "X")
@@ -852,8 +714,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_normal_comb_argument_count_mismatch :
-  unify_norm_type
+Example match_normal_comb_argument_count_mismatch :
+  match_norm_type
     []
     (NT_Comb
       "Pair"
@@ -871,8 +733,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_normal_map_permutation :
-  unify_norm_type
+Example match_normal_map_permutation :
+  match_norm_type
     []
     (NT_Map
       [(NT_Elem "k1", NT_Hole "X");
@@ -888,352 +750,8 @@ Proof.
   reflexivity.
 Qed.
 
-Definition elaborate_prog (prg : source_prog) : result core_prog :=
-  let fix elaborate_commands
-      (est : elaboration_state)
-      (cmds : source_prog)
-      {struct cmds}
-      : result core_prog :=
-      match cmds with
-      | [] => Ok []
-      | cmd :: rest =>
-          ec <- elaborate_command est cmd ;;
-          rest' <-
-            elaborate_commands
-              (ec_elaboration_state ec)
-              rest ;;
-          match ec_core_command ec with
-          | None => Ok rest'
-          | Some core_cmd => Ok (core_cmd :: rest')
-          end
-      end
-  in
-  elaborate_commands initial_elaboration_state prg.
-
-Example elaborate_recursive_comb_type :
-  elaborate_prog
-    [
-      SC_DeclCombVariant
-        "List"
-        (ST_Elem "Nil")
-        ["A"]
-        [];
-
-      SC_DeclCombVariant
-        "List"
-        (ST_Elem "Cons")
-        ["A"]
-        [
-          ST_Hole "A";
-          ST_Comb "List" [ST_Hole "A"]
-        ];
-
-      SC_CloseCombType "List"
-    ]
-  =
-  Ok
-    [
-      CC_DeclCombVariant
-        "List"
-        (CT_Elem "Nil")
-        ["A"]
-        [];
-
-      CC_DeclCombVariant
-        "List"
-        (CT_Elem "Cons")
-        ["A"]
-        [
-          CT_Hole "A";
-          CT_Comb "List" [CT_Hole "A"]
-        ];
-
-      CC_CloseCombType "List"
-    ].
-Proof.
-  reflexivity.
-Qed.
-
-Example elaborate_first_recursive_variant :
-  elaborate_prog
-    [
-      SC_DeclCombVariant
-        "Stream"
-        (ST_Elem "Cons")
-        ["A"]
-        [
-          ST_Hole "A";
-          ST_Comb "Stream" [ST_Hole "A"]
-        ];
-
-      SC_CloseCombType "Stream"
-    ]
-  =
-  Ok
-    [
-      CC_DeclCombVariant
-        "Stream"
-        (CT_Elem "Cons")
-        ["A"]
-        [
-          CT_Hole "A";
-          CT_Comb "Stream" [CT_Hole "A"]
-        ];
-
-      CC_CloseCombType "Stream"
-    ].
-Proof.
-  reflexivity.
-Qed.
-
-
-Example elaborate_allows_multiple_comb_variants :
-  elaborate_prog
-    [
-      SC_DeclCombVariant
-        "Choice"
-        (ST_Elem "left")
-        []
-        [];
-
-      SC_DeclCombVariant
-        "Choice"
-        (ST_Elem "right")
-        []
-        []
-    ]
-  =
-  Ok
-    [
-      CC_DeclCombVariant
-        "Choice"
-        (CT_Elem "left")
-        []
-        [];
-
-      CC_DeclCombVariant
-        "Choice"
-        (CT_Elem "right")
-        []
-        []
-    ].
-Proof.
-  reflexivity.
-Qed.
-
-
-Example elaborate_removes_transitive_type_abbrs :
-  elaborate_prog
-    [
-      SC_NewAbbr
-        "A"
-        (ST_Elem "x");
-
-      SC_NewAbbr
-        "B"
-        (SE_Abbr "A");
-
-      SC_NewAbbr
-        "C"
-        (ST_Prod
-           [SE_Abbr "B";
-            ST_Elem "y"]);
-
-      SC_Eval
-        (SE_Abbr "C")
-    ]
-  =
-  Ok
-    [
-      CC_Eval
-        (CT_Prod
-              [CT_Elem "x";
-               CT_Elem "y"])
-    ].
-Proof.
-  reflexivity.
-Qed.
-
-Example elaborate_removes_type_abbr_command :
-  elaborate_prog
-    [
-      SC_NewAbbr
-        "A"
-        (ST_Elem "x");
-
-      SC_Eval
-        (SE_Abbr "A")
-    ]
-  =
-  Ok
-    [
-      CC_Eval
-        (CT_Elem "x")
-    ].
-Proof.
-  reflexivity.
-Qed.
-
-Example elaborate_rejects_abbr_then_comb_same_name :
-  elaborate_prog
-    [
-      SC_NewAbbr
-        "T"
-        (ST_Elem "x");
-
-      SC_DeclCombVariant
-        "T"
-        (ST_Elem "ctor")
-        []
-        []
-    ]
-  =
-  Err (TypeErr_DuplicateType "T").
-Proof.
-  reflexivity.
-Qed.
-
-Example elaborate_rejects_comb_then_abbr_same_name :
-  elaborate_prog
-    [
-      SC_DeclCombVariant
-        "T"
-        (ST_Elem "ctor")
-        []
-        [];
-
-      SC_NewAbbr
-        "T"
-        (ST_Elem "x")
-    ]
-  =
-  Err (Err_DuplicateAbbr "T").
-Proof.
-  reflexivity.
-Qed.
-
-Example elaborate_rejects_duplicate_abbr :
-  elaborate_prog
-    [
-      SC_NewAbbr
-        "T"
-        (ST_Elem "x");
-
-      SC_NewAbbr
-        "T"
-        (ST_Elem "y")
-    ]
-  =
-  Err (Err_DuplicateAbbr "T").
-Proof.
-  reflexivity.
-Qed.
-
-Example elaborate_rejects_unknown_abbr :
-  elaborate_prog
-    [
-      SC_Eval
-        (SE_Abbr "Unknown")
-    ]
-  =
-  Err (Err_UnboundAbbr "Unknown").
-Proof.
-  reflexivity.
-Qed.
-
-Example elaborated_program_contains_no_abbr :
-    elaborate_prog
-      [
-        SC_NewAbbr
-          "A"
-          (ST_Elem "x");
-
-        SC_NewAbbr
-          "B"
-          (ST_Prod
-             [SE_Abbr "A";
-              ST_Elem "y"]);
-
-        SC_Eval
-          (SE_Abbr "B")
-      ]
-  =
-  Ok [CC_Eval (CT_Prod [CT_Elem "x"; CT_Elem "y"])].
-Proof.
-  reflexivity.
-Qed.
-
-Example elaborate_unknown_type_abbr :
-  elaborate_prog
-    [
-      SC_Eval
-        (SE_Abbr "Unknown")
-    ]
-  =
-  Err (Err_UnboundAbbr "Unknown").
-Proof.
-  reflexivity.
-Qed.
-
-Example elaborate_forward_type_reference :
-  elaborate_prog
-    [
-      SC_Eval
-        (SE_Abbr "A");
-
-      SC_NewAbbr
-        "A"
-        (ST_Elem "x")
-    ]
-  =
-  Err (Err_UnboundAbbr "A").
-Proof.
-  reflexivity.
-Qed.
-
-
-Example elaborate_abbr_inside_map :
-  elaborate_prog
-    [
-      SC_NewAbbr
-        "Key"
-        (ST_Elem "key");
-
-      SC_NewAbbr
-        "Value"
-        (ST_Elem "value");
-
-      SC_Eval
-           (ST_Map
-              [(SE_Abbr "Key",
-                SE_Abbr "Value")])
-    ]
-  =
-  Ok [CC_Eval (CT_Map [(CT_Elem "key", CT_Elem "value")])].
-Proof.
-  reflexivity.
-Qed.
-
-Example self_abbr_is_unbound :
-  elaborate_prog
-    [SC_NewAbbr "A" (SE_Abbr "A")]
-  =
-    Err (Err_UnboundAbbr "A").
-Proof.
-  reflexivity.
-Qed.
-
-Example forward_abbr_is_unbound :
-  elaborate_prog
-    [SC_NewAbbr "A" (SE_Abbr "B"); SC_NewAbbr "B" (SE_Abbr "A")]
-  =
-    Err (Err_UnboundAbbr "B").
-Proof.
-  reflexivity.
-Qed.
-
-Example unify_map_empty :
-  unify_norm_type []
+Example match_map_empty :
+  match_norm_type []
     (NT_Map [])
     (NT_Map []) =
   Ok [].
@@ -1241,8 +759,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_empty_map_pattern :
-  unify_norm_type []
+Example match_empty_map_pattern :
+  match_norm_type []
     (NT_Map [])
     (NT_Map
        [(NT_Elem "key1", NT_Elem "value1");
@@ -1299,8 +817,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_map_rejects_hole_in_key :
-  unify_norm_type []
+Example match_map_rejects_hole_in_key :
+  match_norm_type []
     (NT_Map
        [(NT_Hole "K", NT_Hole "V")])
     (NT_Map
@@ -1313,8 +831,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_map_rejects_nested_hole_in_key :
-  unify_norm_type []
+Example match_map_rejects_nested_hole_in_key :
+  match_norm_type []
     (NT_Map
        [(NT_Prod (NT_Elem "prefix") (NT_Hole "K") [],
          NT_Hole "V")])
@@ -1328,8 +846,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_map_permuted :
-  unify_norm_type []
+Example match_map_permuted :
+  match_norm_type []
     (NT_Map
        [(NT_Elem "key1", NT_Hole "V1");
         (NT_Elem "key2", NT_Hole "V2")])
@@ -1344,8 +862,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_map_concrete_key :
-  unify_norm_type []
+Example match_map_concrete_key :
+  match_norm_type []
     (NT_Map
        [(NT_Elem "key", NT_Hole "V")])
     (NT_Map
@@ -1357,8 +875,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_map_shared_value_hole :
-  unify_norm_type []
+Example match_map_shared_value_hole :
+  match_norm_type []
     (NT_Map
        [(NT_Elem "key1", NT_Hole "V");
         (NT_Elem "key2", NT_Hole "V")])
@@ -1371,8 +889,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_map_different_lengths :
-  unify_norm_type []
+Example match_map_different_lengths :
+  match_norm_type []
     (NT_Map
        [(NT_Elem "a", NT_Hole "X")])
     (NT_Map
@@ -1383,8 +901,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_map_inconsistent_value_hole :
-  unify_norm_type []
+Example match_map_inconsistent_value_hole :
+  match_norm_type []
     (NT_Map
        [(NT_Elem "key1", NT_Hole "V");
         (NT_Elem "key2", NT_Hole "V")])
@@ -1399,8 +917,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_map_missing_key :
-  unify_norm_type []
+Example match_map_missing_key :
+  match_norm_type []
     (NT_Map
        [(NT_Elem "missing", NT_Hole "V")])
     (NT_Map
@@ -1607,16 +1125,16 @@ Proof.
   reflexivity.
 Qed.
 
-Example unify_generic_list
+Example match_generic_list
     (plst arglst : list norm_type)
   : result (list norm_type) :=
-  match unify_norm_type_list [] plst arglst with
+  match match_norm_type_list [] plst arglst with
   | Ok _ => Ok arglst
   | Err e => Err e
   end.
 
-Example test_unify_nested_prod :
-  unify_generic_list
+Example test_match_nested_prod :
+  match_generic_list
     [NT_Prod (NT_Hole "a") (NT_Elem "x") [] ]
     [NT_Prod (NT_Elem "Nat") (NT_Elem "x") [] ]
   =
@@ -1627,8 +1145,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example test_unify_repeated_nested_hole :
-  unify_generic_list
+Example test_match_repeated_nested_hole :
+  match_generic_list
     [
       NT_Hole "a";
       NT_Comb "Option" [NT_Hole "a"]
@@ -1646,8 +1164,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example test_unify_repeated_nested_hole_error :
-  unify_generic_list
+Example test_match_repeated_nested_hole_error :
+  match_generic_list
     [
       NT_Hole "a";
       NT_Comb "Option" [NT_Hole "a"]
@@ -1665,8 +1183,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example test_unify_different_comb_names :
-  unify_generic_list
+Example test_match_different_comb_names :
+  match_generic_list
     [NT_Comb "Option" [NT_Hole "a"]]
     [NT_Comb "List" [NT_Elem "Nat"]]
   =
@@ -1678,8 +1196,8 @@ Proof.
   reflexivity.
 Qed.
 
-Example test_unify_product_length_error :
-  unify_generic_list
+Example test_match_product_length_error :
+  match_generic_list
     [
       NT_Prod (NT_Hole "a") (NT_Hole "b") [NT_Hole "c"]
     ]

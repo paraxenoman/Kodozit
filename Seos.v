@@ -20,7 +20,7 @@ Inductive prim : Type :=
   | Prm_Left : prim
   | Prm_Right : prim.
 
-Definition prim_beq (p1 p2 : prim) : bool :=
+Local Definition prim_beq (p1 p2 : prim) : bool :=
   match p1, p2 with
   | Prm_Left, Prm_Left => true
   | Prm_Right, Prm_Right => true
@@ -128,7 +128,7 @@ Inductive NameKind : Type :=
   | NK_Comb.
 
 Inductive error : Type :=
-  | InternalErr_UnificationFuelExhausted : error
+  | InternalErr_MatchingFuelExhausted : error
   | Err_NotImplemented : error
   | Err_UnboundAbbr : Name -> error
   | Err_UnboundHole : string -> error
@@ -260,13 +260,13 @@ Fixpoint value_beq (v1 v2 : value) : bool :=
   | _, _ => false
   end.
 
-Definition value_mem
+Local Definition value_mem
     (T : value)
     (Ts : list value)
   : bool :=
   existsb (value_beq T) Ts.
 
-Definition eval_app (a b : value) : result value :=
+Local Definition eval_app (a b : value) : result value :=
   match a, b with
   | NE_Prod x y _, NE_Prim Prm_Left => Ok x
   | NE_Prod _ x2 xs, NE_Prim Prm_Right => Ok (last xs x2)
@@ -280,7 +280,7 @@ Definition eval_app (a b : value) : result value :=
   | _, _ => Err (ExprErr_InvalidApp a b)
   end.
 
-Fixpoint eval (tm : core_term) : result value :=
+Local Fixpoint eval (tm : core_term) : result value :=
   let fix eval_map_entries
       (entries : list (core_term * core_term))
       {struct entries}
@@ -336,7 +336,7 @@ Fixpoint eval (tm : core_term) : result value :=
   | CE_Prod xs =>
       match xs with
       | [] => Ok NE_Unit
-      | [y] => Err (TypeErr_InvalidProd tm)
+      | [y] => Err (ExprErr_InvalidProd tm)
       | y1 :: y2 :: ys => 
           ny1 <- eval y1;;
           ny2 <- eval y2;;
@@ -356,9 +356,9 @@ Fixpoint eval (tm : core_term) : result value :=
       eval_app va vb
   end.
 
-Fixpoint infer_map_entries
+Local Fixpoint infer_map_entries
     (f : core_term -> result norm_type)
-    (seen_key_types : list norm_type)
+    (seen_keys : list norm_type)
     (entries : list (core_expr * core_expr))
     : result (list (norm_type * norm_type)) :=
     match entries with
@@ -370,14 +370,14 @@ Fixpoint infer_map_entries
             match normalized_key_sort with
             | NT_Sort _ =>
                 normalized_key <- eval key;;
-                if value_mem normalized_key seen_key_types
+                if value_mem normalized_key seen_keys
                 then Err (CoreTypeErr_DuplicateMapKey key)
                 else
                   match f val with
                   | Err e => Err e
                   | Ok normalized_value_type =>
                       match
-                        infer_map_entries f (normalized_key :: seen_key_types) rest
+                        infer_map_entries f (normalized_key :: seen_keys) rest
                       with
                       | Err e => Err e
                       | Ok rest_types =>
@@ -392,16 +392,16 @@ Fixpoint infer_map_entries
         end
     end.
 
-Definition type_subst : Type := list (string * norm_type).
+Local Definition type_subst : Type := list (string * norm_type).
 
-Fixpoint type_hole_lookup (subst : type_subst) (X : string) : option norm_type :=
+Local Fixpoint type_hole_lookup (subst : type_subst) (X : string) : option norm_type :=
   match subst with
   | [] => None
   | (Y, T) :: rest =>
       if eqb X Y then Some T else type_hole_lookup rest X
   end.
 
-Fixpoint value_contains_hole
+Local Fixpoint value_contains_hole
     (T : norm_type)
   : bool :=
   match T with
@@ -439,7 +439,7 @@ Fixpoint value_contains_hole
         entries
   end.
 
-Fixpoint find_duplicate_map_key
+Local Fixpoint find_duplicate_map_key
     (seen_keys : list norm_type)
     (entries : list (norm_type * norm_type))
   : option norm_type :=
@@ -454,12 +454,12 @@ Fixpoint find_duplicate_map_key
           rest
   end.
 
-Fixpoint unify_norm_type_fuel
+Local Fixpoint match_norm_type_fuel
     (fuel : nat)
     (subst : type_subst)
     (ptrn actual : norm_type)
   : result type_subst :=
-  let fix unify_list_elements
+  let fix match_list_elements
       (fuel' : nat)
       (ptrns_orig actuals_orig : list norm_type)
       (subst0 : type_subst)
@@ -469,10 +469,10 @@ Fixpoint unify_norm_type_fuel
       match ptrns0, actuals0 with
       | [], [] => Ok subst0
       | ptrn0 :: ptrn_rest, actual0 :: actual_rest =>
-          match unify_norm_type_fuel fuel' subst0 ptrn0 actual0 with
+          match match_norm_type_fuel fuel' subst0 ptrn0 actual0 with
           | Err e => Err e
           | Ok subst1 =>
-              unify_list_elements
+              match_list_elements
                   fuel' ptrns_orig actuals_orig subst1 ptrn_rest actual_rest
           end
       | _, _ => Err (TypeErr_ListMismatch ptrns_orig actuals_orig)
@@ -498,7 +498,7 @@ Fixpoint unify_norm_type_fuel
             end
       end
   in
-  let fix unify_map_entries
+  let fix match_map_subset
       (fuel' : nat)
       (ptrn_map_orig actual_map_orig :
          list (norm_type * norm_type))
@@ -523,11 +523,11 @@ Fixpoint unify_norm_type_fuel
                      (NT_Map actual_map_orig))
             | Some (actual_value, actual_rest) =>
                 match
-                  unify_norm_type_fuel fuel' subst0 ptrn_value actual_value
+                  match_norm_type_fuel fuel' subst0 ptrn_value actual_value
                 with
                 | Err e => Err e
                 | Ok subst1 =>
-                    unify_map_entries
+                    match_map_subset
                       fuel'
                       ptrn_map_orig
                       actual_map_orig
@@ -539,7 +539,7 @@ Fixpoint unify_norm_type_fuel
       end
   in
   match fuel with
-  | 0 => Err InternalErr_UnificationFuelExhausted
+  | 0 => Err InternalErr_MatchingFuelExhausted
   | S fuel' =>
     if value_contains_hole actual then
       Err (TypeErr_UseHole actual)
@@ -562,7 +562,7 @@ Fixpoint unify_norm_type_fuel
       | NT_Sing pv => 
           match actual with
           | NT_Sing av =>
-              unify_norm_type_fuel fuel' subst pv av
+              match_norm_type_fuel fuel' subst pv av
           | _ => Err (TypeErr_Mismatch ptrn actual)
           end
       | NT_Hole X =>
@@ -578,7 +578,7 @@ Fixpoint unify_norm_type_fuel
       | NT_TRep ptrn1 =>
           match actual with
           | NT_TRep actual1 =>
-              unify_norm_type_fuel fuel' subst ptrn1 actual1
+              match_norm_type_fuel fuel' subst ptrn1 actual1
           | _ => Err (TypeErr_Mismatch ptrn actual)
           end
       | NT_Elem e1 =>
@@ -613,7 +613,7 @@ Fixpoint unify_norm_type_fuel
               let actual_args :=
                 actual1 :: actual2 :: actual_rest
               in
-              unify_list_elements
+              match_list_elements
                 fuel'
                 ptrn_args
                 actual_args
@@ -627,7 +627,7 @@ Fixpoint unify_norm_type_fuel
           match actual with
           | NT_Comb actual_name actual_args =>
               if eqb ptrn_name actual_name then
-                unify_list_elements
+                match_list_elements
                   fuel'
                   ptrn_args
                   actual_args
@@ -651,7 +651,7 @@ Fixpoint unify_norm_type_fuel
                       Err (TypeErr_DuplicateMapKey duplicate_key)
 
                   | None =>
-                      unify_map_entries
+                      match_map_subset
                         fuel'
                         ptrn_entries
                         actual_entries
@@ -671,7 +671,7 @@ Fixpoint unify_norm_type_fuel
       | NE_TRep ptrn1 =>
           match actual with
           | NE_TRep actual1 =>
-              unify_norm_type_fuel fuel' subst ptrn1 actual1
+              match_norm_type_fuel fuel' subst ptrn1 actual1
           | _ => Err (TypeErr_Mismatch ptrn actual)
           end
       | NE_Elem e1 =>
@@ -691,7 +691,7 @@ Fixpoint unify_norm_type_fuel
       | NE_Sing pv =>
           match actual with
           | NE_Sing av => 
-              unify_norm_type_fuel fuel' subst pv av
+              match_norm_type_fuel fuel' subst pv av
           | _ => Err (TypeErr_Mismatch ptrn actual)
           end
       | NE_Nat n1 =>
@@ -710,20 +710,22 @@ Fixpoint unify_norm_type_fuel
               let actual_args :=
                 actual1 :: actual2 :: actual_rest
               in
-              unify_list_elements
+              match_list_elements
                 fuel'
                 ptrn_args
                 actual_args
                 subst
                 ptrn_args
                 actual_args
-
           | _ => Err (TypeErr_Mismatch ptrn actual)
           end
       | NE_Comb ptrn_ctor ptrn_args =>
           match actual with
           | NE_Comb actual_ctor actual_args =>
-                unify_list_elements
+              if negb (value_beq ptrn_ctor actual_ctor) then
+                Err (TypeErr_Mismatch ptrn_ctor actual_ctor)
+              else
+                match_list_elements
                   fuel'
                   ptrn_args
                   actual_args
@@ -744,7 +746,7 @@ Fixpoint unify_norm_type_fuel
                   | Some duplicate_key =>
                       Err (TypeErr_DuplicateMapKey duplicate_key)
                   | None =>
-                      unify_map_entries
+                      match_map_subset
                         fuel'
                         ptrn_entries
                         actual_entries
@@ -758,7 +760,7 @@ Fixpoint unify_norm_type_fuel
       end
   end.
 
-Fixpoint norm_type_size
+Local Fixpoint norm_type_size
     (T : norm_type)
   : nat :=
   let fix type_list_size
@@ -814,13 +816,14 @@ Fixpoint norm_type_size
   | NE_Map entries => S (map_entries_size entries)
   end.
 
-Definition unify_norm_type
+Definition match_norm_type
     (subst : type_subst)
     (ptrn actual : norm_type)
   : result type_subst :=
-  unify_norm_type_fuel (S (norm_type_size ptrn)) subst ptrn actual.
+  match_norm_type_fuel 
+      (S (norm_type_size ptrn + norm_type_size actual)) subst ptrn actual.
 
-Fixpoint unify_norm_type_list_aux
+Local Fixpoint match_norm_type_list_aux
     (subst : type_subst)
     (ptrns actuals : list norm_type)
     (original_ptrns original_actuals :
@@ -832,8 +835,8 @@ Fixpoint unify_norm_type_list_aux
   | ptrn :: ptrn_rest,
     actual :: actual_rest =>
       subst' <-
-        unify_norm_type subst ptrn actual ;;
-      unify_norm_type_list_aux
+        match_norm_type subst ptrn actual ;;
+      match_norm_type_list_aux
         subst'
         ptrn_rest
         actual_rest
@@ -844,18 +847,18 @@ Fixpoint unify_norm_type_list_aux
         (TypeErr_ListMismatch original_ptrns original_actuals)
   end.
 
-Definition unify_norm_type_list
+Definition match_norm_type_list
     (subst : type_subst)
     (ptrns actuals : list norm_type)
   : result type_subst :=
-  unify_norm_type_list_aux
+  match_norm_type_list_aux
     subst
     ptrns
     actuals
     ptrns
     actuals.
 
-Fixpoint normal_type_comb_lookup
+Local Fixpoint normal_type_comb_lookup
     (Gamma : type_context)
     (ctor : norm_type)
     {struct Gamma}
@@ -870,7 +873,7 @@ Fixpoint normal_type_comb_lookup
   | _ :: rest => normal_type_comb_lookup rest ctor
   end.
 
-Definition infer_comb_type_decl_info
+Local Definition infer_comb_type_decl_info
       (f : type_context -> core_expr -> result norm_type)
       (Gamma0 : type_context)
       (ctor : core_expr)
@@ -885,7 +888,7 @@ Definition infer_comb_type_decl_info
           end
       end.
 
-Fixpoint holenames_in_subst_lookup
+Local Fixpoint holenames_in_subst_lookup
     (holenames : list string)
     (subst : type_subst)
   : result (list norm_type) :=
@@ -900,7 +903,7 @@ Fixpoint holenames_in_subst_lookup
       end
   end.
 
-Definition infer_comb_type_info
+Local Definition infer_comb_type_info
       (f : type_context -> core_expr -> result norm_type)
       (Gamma0 : type_context)
       (ctor : core_expr) 
@@ -909,11 +912,11 @@ Definition infer_comb_type_info
   decl_info <- infer_comb_type_decl_info f Gamma0 ctor ;;
   let '(tn, ctortype, holenames, argsptrn) := decl_info in
   argtypes <- map_result (f Gamma0) arglst ;;
-  argsubst <- unify_norm_type_list [] argsptrn argtypes ;;
+  argsubst <- match_norm_type_list [] argsptrn argtypes ;;
   typeargs <- holenames_in_subst_lookup holenames argsubst ;;
   Ok (tn, ctortype, typeargs, argtypes).
 
-Definition infer_comb_prim_app
+Local Definition infer_comb_prim_app
       (f : type_context -> core_expr -> result norm_type)
       (Gamma : type_context)
       (ctor : core_expr)
@@ -932,12 +935,10 @@ Definition infer_comb_prim_app
       end
   end.
 
-Definition infer_type_app
+Local Definition infer_type_app
     (aty bty : norm_type)
   : result norm_type :=
   match aty, bty with
-  | NT_Unit, NT_Prim _ =>
-      Err (TypeErr_InvalidApp aty bty)
   | NT_Prod x _ _, NT_Prim Prm_Left =>
       Ok x
   | NT_Prod _ x2 xs, NT_Prim Prm_Right =>
@@ -993,9 +994,9 @@ Fixpoint infer_value_sort_level (nt : value) : nat :=
         end
     end.
 
-Definition infer_sing_sort (t : value) := Ok (NT_Sort (infer_value_sort_level t)).
+Local Definition infer_sing_sort (t : value) := Ok (NT_Sort (infer_value_sort_level t)).
 
-Fixpoint infer_prod_sort
+Local Fixpoint infer_prod_sort
     (f : core_term -> result norm_type)
     (level : nat)
     (entries : list core_type)
@@ -1012,7 +1013,7 @@ Fixpoint infer_prod_sort
       end
   end.
 
-Fixpoint infer_map_sort
+Local Fixpoint infer_map_sort
     (f : core_term -> result norm_type)
     (seen_key_types : list norm_type)
     (level : nat)
@@ -1045,7 +1046,7 @@ Fixpoint infer_map_sort
       end
   end.
 
-Fixpoint comb_type_declared (Gamma : type_context) (TN : TypeName) : bool :=
+Local Fixpoint comb_type_declared (Gamma : type_context) (TN : TypeName) : bool :=
   match Gamma with
   | [] => false
   | BindCombType TN' _ _ _ :: rest =>
@@ -1159,14 +1160,14 @@ Record machine_state : Type := {
   ms_last_value : value
 }.
 
-Definition initial_state : machine_state :=
+Local Definition initial_state : machine_state :=
   {| ms_type_ctx := [];
      ms_last_type := NT_Unit;
      ms_last_value := NE_Unit |}.
 
-Definition def_context : Type := list (Name * NameKind * core_term).
+Local Definition def_context : Type := list (Name * NameKind * core_term).
 
-Fixpoint lookup_def
+Local Fixpoint lookup_def
     (ctx : def_context)
     (X : Name)
   : option (NameKind * core_term) :=
@@ -1176,7 +1177,7 @@ Fixpoint lookup_def
       if eqb X Y then Some (K, T) else lookup_def rest X
   end.
 
-Definition def_declared
+Local Definition def_declared
     (ctx : def_context)
     (X : Name)
   : bool :=
@@ -1189,7 +1190,7 @@ Record elaboration_state : Type := {
   es_defs : def_context;
 }.
 
-Definition initial_elaboration_state : elaboration_state :=
+Local Definition initial_elaboration_state : elaboration_state :=
   {| es_defs := [] |}.
 
 Record elaborated_command : Type := {
@@ -1197,7 +1198,7 @@ Record elaborated_command : Type := {
   ec_core_command : option core_command
 }.
 
-Fixpoint elaborate_term
+Local Fixpoint elaborate_term
     (ctx : def_context)
     (e : source_term)
     {struct e}
@@ -1286,7 +1287,7 @@ Fixpoint elaborate_term
       Ok (CE_App a' b')
   end.
 
-Definition elaborate_command
+Local Definition elaborate_command
     (est : elaboration_state)
     (cmd : source_command)
   : result elaborated_command :=
@@ -1335,7 +1336,7 @@ Definition elaborate_command
            ec_core_command := Some (CC_Eval e') |}
   end.
 
-Fixpoint comb_type_closed (Gamma : type_context) (TN : TypeName) : bool :=
+Local Fixpoint comb_type_closed (Gamma : type_context) (TN : TypeName) : bool :=
   match Gamma with
   | [] => false
   | CloseCombType TN' :: rest =>
@@ -1343,7 +1344,7 @@ Fixpoint comb_type_closed (Gamma : type_context) (TN : TypeName) : bool :=
   | _ :: rest => comb_type_closed rest TN
   end.
 
-Fixpoint value_contains_named_hole
+Local Fixpoint value_contains_named_hole
     (X : string)
     (T : norm_type)
   : bool :=
@@ -1383,7 +1384,7 @@ Fixpoint value_contains_named_hole
         entries
   end.
 
-Fixpoint value_contains_prim
+Local Fixpoint value_contains_prim
     (T : norm_type)
   : bool :=
   match T with
@@ -1467,13 +1468,13 @@ Fixpoint validate_map_pattern_keys
   | NE_Map entries => validate_entries [] entries
   end.
 
-Definition holename_mem
+Local Definition holename_mem
     (X : string)
     (holenames : list string)
   : bool :=
   existsb (fun Y => eqb X Y) holenames.
 
-Fixpoint validate_unique_holenames_aux
+Local Fixpoint validate_unique_holenames_aux
     (seen : list string)
     (holenames : list string)
   : result unit :=
@@ -1489,17 +1490,17 @@ Fixpoint validate_unique_holenames_aux
           rest
   end.
 
-Definition validate_unique_holenames (holenames : list string)
+Local Definition validate_unique_holenames (holenames : list string)
   : result unit :=
   validate_unique_holenames_aux [] holenames.
 
-Definition hole_occurs_in_norm_types
+Local Definition hole_occurs_in_norm_types
     (X : string)
     (Ts : list norm_type)
   : bool :=
   existsb (value_contains_named_hole X) Ts.
 
-Fixpoint validate_declared_holes_used
+Local Fixpoint validate_declared_holes_used
     (holenames : list string)
     (args : list norm_type)
   : result unit :=
@@ -1513,7 +1514,7 @@ Fixpoint validate_declared_holes_used
         Err (TypeErr_DeclaredHoleNotUsed X)
   end.
 
-Fixpoint validate_value_holes_declared
+Local Fixpoint validate_value_holes_declared
     (holenames : list string)
     (T : norm_type)
   : result unit :=
@@ -1546,7 +1547,7 @@ Fixpoint validate_value_holes_declared
       map_result_unit (validate_pair (validate_value_holes_declared holenames)) entries
   end.
 
-Fixpoint validate_type_pattern
+Local Fixpoint validate_type_pattern
     (T : norm_type)
   : result unit :=
   match T with
@@ -1564,7 +1565,7 @@ Fixpoint validate_type_pattern
   | _ => Err (TypeErr_ExpectedTypeInstead T)
   end.
 
-Fixpoint validate_type_pattern_list
+Local Fixpoint validate_type_pattern_list
     (holenames : list string)
     (args : list norm_type)
   : result unit :=
@@ -1580,7 +1581,7 @@ Fixpoint validate_type_pattern_list
         validate_type_pattern_list holenames rest
   end.
 
-Definition exec_core_command
+Local Definition exec_core_command
     (st : machine_state)
     (cmd : core_command)
   : result machine_state :=
@@ -1613,8 +1614,8 @@ Definition exec_core_command
                           | None =>
                               _ <- validate_unique_holenames holenames;;
                               nrmargs <- map_result eval args ;;
-                              _ <- validate_declared_holes_used holenames nrmargs;;
                               _ <- validate_type_pattern_list holenames nrmargs;;
+                              _ <- validate_declared_holes_used holenames nrmargs;;
                               Ok
                                 {| ms_type_ctx :=
                                      BindCombType tn nrmctortype holenames nrmargs
@@ -1646,7 +1647,7 @@ Definition exec_core_command
              ms_last_value := ms_last_value st |}
   end.
 
-Fixpoint run_source_prog_aux
+Local Fixpoint run_source_prog_aux
     (est : elaboration_state)
     (mst : machine_state)
     (prg : source_prog)
